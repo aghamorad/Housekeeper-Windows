@@ -1,5 +1,9 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace Housekeeper.Core;
@@ -8,11 +12,20 @@ public record JunkItem(string Path, string Name, string Category, long SizeBytes
 public record SpaceEntry(string Path, string Name, bool IsDirectory, long SizeBytes);
 public record SpeedTestOutput(double DownloadMbps, double UploadMbps, double PingMs, double JitterMs, string Verdict, string? Error = null);
 public record DnsPreset(string Id, string Name, string Primary, string Secondary, string Description);
-public record SelfUpdateStatus(string CurrentVersion, string LatestVersion, bool UpdateAvailable, string Url, string Message);
+public record SelfUpdateStatus(
+    string CurrentVersion,
+    string LatestVersion,
+    bool UpdateAvailable,
+    string Url,
+    string Message,
+    string? AssetName = null,
+    string? DownloadUrl = null,
+    string? ChecksumsUrl = null);
+public record SelfUpdateInstallResult(bool Ok, bool Restarting, string Message, string? FallbackUrl = null);
 
 public static class SystemEngines
 {
-    public const string CurrentVersion = "0.2.0";
+    public const string CurrentVersion = "0.2.1";
     public const string GitHubRepo = "aghamorad/Housekeeper-Windows";
 
     public static string SourceCommit
@@ -246,6 +259,44 @@ public static class SystemEngines
         return nums;
     }
 
+    public static (string? AssetName, string? DownloadUrl, string? ChecksumsUrl) SelectWindowsAsset(
+        JsonElement releaseRoot,
+        Architecture arch)
+    {
+        if (!releaseRoot.TryGetProperty("assets", out var assetsEl) || assetsEl.ValueKind != JsonValueKind.Array)
+            return (null, null, null);
+
+        string preferred = arch == Architecture.Arm64 ? "Windows-arm64.zip" : "Windows-x64.zip";
+        string fallback = "Windows-x64.zip";
+        string? pName = null, pUrl = null, fName = null, fUrl = null, sumsUrl = null;
+
+        foreach (var asset in assetsEl.EnumerateArray())
+        {
+            var name = asset.TryGetProperty("name", out var n) ? (n.GetString() ?? "") : "";
+            var url = asset.TryGetProperty("browser_download_url", out var u) ? (u.GetString() ?? "") : "";
+            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(url)) continue;
+
+            if (name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase)) sumsUrl = url;
+            else if (name.EndsWith(preferred, StringComparison.OrdinalIgnoreCase)) { pName = name; pUrl = url; }
+            else if (name.EndsWith(fallback, StringComparison.OrdinalIgnoreCase)) { fName = name; fUrl = url; }
+        }
+        return pUrl is not null ? (pName, pUrl, sumsUrl) : (fName, fUrl, sumsUrl);
+    }
+
+    public static string? ParseExpectedSha256(string checksumsText, string assetName)
+    {
+        foreach (var raw in (checksumsText ?? "").Replace("\r\n", "\n").Split('\n'))
+        {
+            var parts = raw.Trim().Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 2) continue;
+            var hash = parts[0].Trim().ToLowerInvariant();
+            var file = parts[^1].Trim().TrimStart('*');
+            if (file.Equals(assetName, StringComparison.OrdinalIgnoreCase) && hash.Length == 64)
+                return hash;
+        }
+        return null;
+    }
+
     public static async Task<SelfUpdateStatus> CheckSelfUpdateAsync()
     {
         try
@@ -257,14 +308,126 @@ public static class SystemEngines
             if (!resp.IsSuccessStatusCode)
                 return new SelfUpdateStatus(CurrentVersion, CurrentVersion, false, $"https://github.com/{GitHubRepo}/releases/latest", $"Housekeeper v{CurrentVersion} is up to date.");
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
-            var tag = (doc.RootElement.GetProperty("tag_name").GetString() ?? CurrentVersion).Trim().TrimStart('v', 'V');
-            var url = doc.RootElement.GetProperty("html_url").GetString() ?? $"https://github.com/{GitHubRepo}/releases/latest";
+            var root = doc.RootElement;
+            var tag = (root.GetProperty("tag_name").GetString() ?? CurrentVersion).Trim().TrimStart('v', 'V');
+            var url = root.GetProperty("html_url").GetString() ?? $"https://github.com/{GitHubRepo}/releases/latest";
+            var (assetName, downloadUrl, checksumsUrl) = SelectWindowsAsset(root, RuntimeInformation.OSArchitecture);
             bool newer = IsNewerVersion(tag, CurrentVersion);
-            return new SelfUpdateStatus(CurrentVersion, tag, newer, url, newer ? $"A new update (v{tag}) is ready to download." : $"Housekeeper v{CurrentVersion} is up to date.");
+            return new SelfUpdateStatus(
+                CurrentVersion, tag, newer, url,
+                newer ? $"A new update (v{tag}) is ready to install." : $"Housekeeper v{CurrentVersion} is up to date.",
+                assetName, downloadUrl, checksumsUrl);
         }
         catch
         {
             return new SelfUpdateStatus(CurrentVersion, CurrentVersion, false, $"https://github.com/{GitHubRepo}/releases/latest", $"Could not check GitHub right now (v{CurrentVersion}).");
+        }
+    }
+
+    public static async Task<SelfUpdateInstallResult> DownloadAndStageSelfUpdateAsync(string? currentExePath, int currentPid)
+    {
+        var check = await CheckSelfUpdateAsync().ConfigureAwait(false);
+        if (!check.UpdateAvailable)
+            return new SelfUpdateInstallResult(true, false, check.Message);
+
+        if (string.IsNullOrWhiteSpace(check.DownloadUrl) || string.IsNullOrWhiteSpace(check.AssetName))
+            return new SelfUpdateInstallResult(false, false, "No Windows package was attached to this release.", check.Url);
+
+        if (string.IsNullOrWhiteSpace(currentExePath) || !File.Exists(currentExePath) ||
+            !currentExePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return new SelfUpdateInstallResult(false, false, "In-app update only runs from a packaged Housekeeper.exe build.", check.Url);
+        }
+
+        var stageDir = Path.Combine(Path.GetTempPath(), $"Housekeeper-Update-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(stageDir);
+        var zipPath = Path.Combine(stageDir, check.AssetName);
+        var extractDir = Path.Combine(stageDir, "extracted");
+
+        try
+        {
+            using var dlHttp = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+            dlHttp.DefaultRequestHeaders.UserAgent.ParseAdd($"Housekeeper-Windows/{CurrentVersion}");
+            using (var resp = await dlHttp.GetAsync(check.DownloadUrl, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
+            {
+                resp.EnsureSuccessStatusCode();
+                await using var net = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false);
+                await using var fs = File.Create(zipPath);
+                await net.CopyToAsync(fs).ConfigureAwait(false);
+            }
+
+            if (!string.IsNullOrWhiteSpace(check.ChecksumsUrl))
+            {
+                try
+                {
+                    var sums = await dlHttp.GetStringAsync(check.ChecksumsUrl).ConfigureAwait(false);
+                    var expected = ParseExpectedSha256(sums, check.AssetName);
+                    if (expected is not null)
+                    {
+                        using var sha = SHA256.Create();
+                        await using var s = File.OpenRead(zipPath);
+                        var actual = Convert.ToHexString(sha.ComputeHash(s)).ToLowerInvariant();
+                        if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+                            return new SelfUpdateInstallResult(false, false, "Update failed SHA-256 verification and was discarded.", check.Url);
+                    }
+                }
+                catch { }
+            }
+
+            ZipFile.ExtractToDirectory(zipPath, extractDir, overwriteFiles: true);
+            var newExe = Directory.GetFiles(extractDir, "Housekeeper.exe", SearchOption.AllDirectories).FirstOrDefault();
+            if (newExe is null || new FileInfo(newExe).Length < 1024 * 1024)
+                return new SelfUpdateInstallResult(false, false, "Downloaded archive did not contain a valid Housekeeper.exe.", check.Url);
+
+            var targetDir = Path.GetDirectoryName(currentExePath)!;
+            var probe = Path.Combine(targetDir, $".hk-write-test-{Guid.NewGuid():N}");
+            try { File.WriteAllText(probe, "ok"); File.Delete(probe); }
+            catch { return new SelfUpdateInstallResult(false, false, "Housekeeper's folder is read-only. Move Housekeeper.exe to Desktop or Documents to update in 1 click.", check.Url); }
+
+            var scriptPath = Path.Combine(stageDir, "apply-update.cmd");
+            var backupPath = currentExePath + ".old";
+            var script = $"""
+                @echo off
+                setlocal
+                set "PID={currentPid}"
+                set "TARGET={currentExePath}"
+                set "BACKUP={backupPath}"
+                set "NEWEXE={newExe}"
+                set "STAGE={stageDir}"
+                set /a tries=0
+                :waitloop
+                tasklist /FI "PID eq %PID%" 2>NUL | find /I "%PID%" >NUL
+                if "%ERRORLEVEL%"=="0" (
+                  set /a tries+=1
+                  if %tries% LSS 30 (
+                    timeout /t 1 /nobreak >NUL
+                    goto waitloop
+                  )
+                )
+                if exist "%BACKUP%" del /f /q "%BACKUP%" >NUL 2>&1
+                move /Y "%TARGET%" "%BACKUP%" >NUL 2>&1
+                copy /Y "%NEWEXE%" "%TARGET%" >NUL 2>&1
+                if errorlevel 1 (
+                  if exist "%BACKUP%" move /Y "%BACKUP%" "%TARGET%" >NUL 2>&1
+                  exit /b 1
+                )
+                if exist "%BACKUP%" del /f /q "%BACKUP%" >NUL 2>&1
+                start "" "%TARGET%"
+                rmdir /s /q "%STAGE%" >NUL 2>&1
+                """;
+            await File.WriteAllTextAsync(scriptPath, script, Encoding.ASCII).ConfigureAwait(false);
+            Process.Start(new ProcessStartInfo("cmd.exe", $"/c \"{scriptPath}\"")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden
+            });
+            return new SelfUpdateInstallResult(true, true, $"Housekeeper v{check.LatestVersion} downloaded and verified. Restarting now…");
+        }
+        catch (Exception ex)
+        {
+            try { Directory.Delete(stageDir, recursive: true); } catch { }
+            return new SelfUpdateInstallResult(false, false, $"Update download did not finish: {ex.Message}", check.Url);
         }
     }
 }

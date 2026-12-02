@@ -210,6 +210,7 @@ internal static class Program
             "/api/space" => SystemEngines.BrowseFolder(req.Query.GetValueOrDefault("path") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)),
             "/api/speed" => await SystemEngines.RunSpeedTestAsync().ConfigureAwait(false),
             "/api/update" => await SystemEngines.CheckSelfUpdateAsync().ConfigureAwait(false),
+            "/api/update/install" => await HandleUpdateInstallAsync().ConfigureAwait(false),
             "/api/open-url" => HandleOpenUrl(req.Body),
             _ => new { error = "Unknown endpoint" }
         };
@@ -245,6 +246,20 @@ internal static class Program
     {
         OpenFolderSafe(SystemEngines.QuarantineRoot);
         return new { ok = true, path = SystemEngines.QuarantineRoot };
+    }
+
+    private static async Task<object> HandleUpdateInstallAsync()
+    {
+        var res = await SystemEngines.DownloadAndStageSelfUpdateAsync(Environment.ProcessPath, Environment.ProcessId).ConfigureAwait(false);
+        if (res.Restarting)
+        {
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(350).ConfigureAwait(false);
+                Application.Exit();
+            });
+        }
+        return res;
     }
 
     private static object HandleOpenUrl(byte[] body)

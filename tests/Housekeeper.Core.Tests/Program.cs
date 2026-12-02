@@ -61,4 +61,16 @@ Assert(SystemEngines.IsProtectedPath(Environment.GetFolderPath(Environment.Speci
 Assert(SystemEngines.IsProtectedPath("/"), "Root protected");
 Assert(SystemEngines.MoveToQuarantine([Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)]) == 0, "Refuse quarantine of user profile");
 
-Console.WriteLine("Housekeeper.Core.Tests: ALL 9 SUITES PASSED.");
+// 10. In-app self-updater asset & SHA256SUMS selection
+const string relJson = """{"assets":[{"name":"Housekeeper-0.3.0-Windows-x64.zip","browser_download_url":"https://example.com/x64.zip"},{"name":"Housekeeper-0.3.0-Windows-arm64.zip","browser_download_url":"https://example.com/arm64.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://example.com/SHA256SUMS.txt"}]}""";
+using (var doc = System.Text.Json.JsonDocument.Parse(relJson))
+{
+    var x64 = SystemEngines.SelectWindowsAsset(doc.RootElement, System.Runtime.InteropServices.Architecture.X64);
+    Assert(x64.AssetName == "Housekeeper-0.3.0-Windows-x64.zip" && x64.ChecksumsUrl == "https://example.com/SHA256SUMS.txt", "x64 asset selection");
+    var arm = SystemEngines.SelectWindowsAsset(doc.RootElement, System.Runtime.InteropServices.Architecture.Arm64);
+    Assert(arm.AssetName == "Housekeeper-0.3.0-Windows-arm64.zip", "arm64 asset selection");
+}
+var parsedHash = SystemEngines.ParseExpectedSha256("6f66704e26c7abc8190288fcdd0c1944c5f2a8e307e2bde3d8a45b9993db5d76  Housekeeper-0.2.1-Windows-x64.zip\n", "Housekeeper-0.2.1-Windows-x64.zip");
+Assert(parsedHash == "6f66704e26c7abc8190288fcdd0c1944c5f2a8e307e2bde3d8a45b9993db5d76", "SHA256SUMS parser");
+
+Console.WriteLine("Housekeeper.Core.Tests: ALL 10 SUITES PASSED.");

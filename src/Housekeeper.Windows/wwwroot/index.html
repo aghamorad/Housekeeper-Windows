@@ -459,7 +459,7 @@
     <p id="updateModalMsg" class="sub"></p>
     <div class="row" style="justify-content:flex-end">
       <button class="pill-btn" onclick="closeModal('updateModal')">Later</button>
-      <button class="pill-btn primary" onclick="openUpdateLink()">Update Now</button>
+      <button class="pill-btn primary" id="updateInstallBtn" onclick="openUpdateLink()">Update Now</button>
     </div>
   </div>
 </div>
@@ -567,7 +567,26 @@ function openExternal(url) {
   if (IS_DEMO) { window.open(url, '_blank', 'noopener'); return; }
   api('/api/open-url', { url });
 }
-function openUpdateLink() { closeModal('updateModal'); openExternal(updateUrl); }
+async function openUpdateLink() {
+  if (IS_DEMO) { closeModal('updateModal'); return; }
+  const btn = document.getElementById('updateInstallBtn');
+  const msg = document.getElementById('updateModalMsg');
+  btn.disabled = true;
+  btn.textContent = 'Updating…';
+  msg.textContent = 'Downloading and verifying the update in the background. Housekeeper will restart automatically…';
+  try {
+    const res = await api('/api/update/install', {});
+    msg.textContent = res.message || 'Update installed. Restarting Housekeeper…';
+    if (!res.restarting) {
+      btn.disabled = false;
+      btn.textContent = 'Update Now';
+    }
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = 'Update Now';
+    msg.textContent = 'Automatic update did not finish. Please try again shortly.';
+  }
+}
 
 async function init() {
   applyTheme(theme);

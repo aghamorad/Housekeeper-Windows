@@ -8,7 +8,7 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AssemblyName>Housekeeper</AssemblyName>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
     <Product>Housekeeper for Windows</Product>
     <Company>Made by Morad</Company>
     <Description>Housekeeper for Windows — Clean VPN, Safe Quarantine, Space Lens, Speed Test &amp; DNS (Made by Morad)</Description>
