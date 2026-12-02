@@ -4,5 +4,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Version>0.2.0</Version>
+    <HousekeeperCommit Condition="'$(HousekeeperCommit)' == ''">dev</HousekeeperCommit>
   </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="HousekeeperCommit" Value="$(HousekeeperCommit)" />
+    <AssemblyMetadata Include="HousekeeperVersion" Value="$(Version)" />
+  </ItemGroup>
 </Project>

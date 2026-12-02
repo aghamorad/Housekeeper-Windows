@@ -6,15 +6,21 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AssemblyName>Housekeeper</AssemblyName>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
+    <Product>Housekeeper for Windows</Product>
+    <Company>Made by Morad</Company>
+    <Description>Housekeeper for Windows — Clean VPN, Safe Quarantine, Space Lens, Speed Test &amp; DNS (Made by Morad)</Description>
+    <ApplicationIcon>..\..\Resources\Icon.ico</ApplicationIcon>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Housekeeper.Core\Housekeeper.Core.csproj" />
     <EmbeddedResource Include="wwwroot\index.html" LogicalName="Housekeeper.Windows.index.html" />
+    <EmbeddedResource Include="..\..\Resources\Icon.ico" LogicalName="Housekeeper.Windows.Icon.ico" />
   </ItemGroup>
 </Project>

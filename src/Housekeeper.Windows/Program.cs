@@ -1,7 +1,8 @@
 using System.Diagnostics;
-using System.Net;
-using System.Net.Sockets;
+using System.Drawing;
+using System.IO.Pipes;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -12,71 +13,143 @@ namespace Housekeeper.Windows;
 
 internal static class Program
 {
+    private const string MutexName = "Local\\HousekeeperWindows_SingleInstance_v1";
+    private const string WakePipeName = "HousekeeperWindows_WakePipe_v1";
+
     private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    private static string _html = "";
+    private static byte[] _iconBytes = Array.Empty<byte>();
+    private static string _token = "";
+    private static string _baseUrl = "";
 
     [STAThread]
     static void Main()
     {
+        using var mutex = new Mutex(initiallyOwned: true, MutexName, out bool isPrimary);
+        if (!isPrimary)
+        {
+            TryWakeExistingInstance();
+            return;
+        }
+
         ApplicationConfiguration.Initialize();
-        int port = PickFreeLoopbackPort();
-        string token = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
-        string baseUrl = $"http://127.0.0.1:{port}/?token={token}";
+        _html = LoadEmbeddedText("Housekeeper.Windows.index.html");
+        _iconBytes = LoadEmbeddedBytes("Housekeeper.Windows.Icon.ico");
+        _token = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
 
-        var cts = new CancellationTokenSource();
-        _ = Task.Run(() => RunLoopbackServerAsync(port, token, cts.Token));
+        using var server = new LoopbackHttpServer(HandleRequestAsync);
+        server.Start();
+        _baseUrl = $"http://127.0.0.1:{server.Port}/?token={_token}";
 
+        using var wakeCts = new CancellationTokenSource();
+        _ = Task.Run(() => ListenForWakeAsync(wakeCts.Token));
+
+        using var trayIcon = LoadTrayIcon();
         using var tray = new NotifyIcon
         {
-            Icon = SystemIcons.Shield,
-            Text = "Housekeeper for Windows — Made by Morad",
+            Icon = trayIcon,
+            Text = $"Housekeeper v{SystemEngines.CurrentVersion} — Made by Morad",
             Visible = true
         };
 
         var menu = new ContextMenuStrip();
-        menu.Items.Add("Open Housekeeper", null, (_, _) => OpenAppWindow(baseUrl));
+        menu.Items.Add("Open Housekeeper", null, (_, _) => OpenAppWindow(_baseUrl));
+        menu.Items.Add("Start Guided Tour", null, (_, _) => OpenAppWindow(_baseUrl + "&tour=1"));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Cloudflare Clean VPN", null, (_, _) => OpenAppWindow(baseUrl + "#vpn"));
-        menu.Items.Add("Clean Up (Quarantine)", null, (_, _) => OpenAppWindow(baseUrl + "#clean"));
-        menu.Items.Add("Space Lens", null, (_, _) => OpenAppWindow(baseUrl + "#space"));
-        menu.Items.Add("Speed Test", null, (_, _) => OpenAppWindow(baseUrl + "#speed"));
-        menu.Items.Add("DNS Switcher", null, (_, _) => OpenAppWindow(baseUrl + "#dns"));
+        menu.Items.Add("Cloudflare Clean VPN", null, (_, _) => OpenAppWindow(_baseUrl + "#vpn"));
+        menu.Items.Add("Clean Up (Safe Quarantine)", null, (_, _) => OpenAppWindow(_baseUrl + "#clean"));
+        menu.Items.Add("Space Lens", null, (_, _) => OpenAppWindow(_baseUrl + "#space"));
+        menu.Items.Add("Speed Test", null, (_, _) => OpenAppWindow(_baseUrl + "#speed"));
+        menu.Items.Add("DNS Switcher", null, (_, _) => OpenAppWindow(_baseUrl + "#dns"));
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Open Quarantine Folder", null, (_, _) => OpenFolderSafe(SystemEngines.QuarantineRoot));
         menu.Items.Add("Quit Housekeeper", null, (_, _) =>
         {
-            cts.Cancel();
+            wakeCts.Cancel();
             tray.Visible = false;
             Application.Exit();
         });
         tray.ContextMenuStrip = menu;
-        tray.DoubleClick += (_, _) => OpenAppWindow(baseUrl);
+        tray.DoubleClick += (_, _) => OpenAppWindow(_baseUrl);
 
-        OpenAppWindow(baseUrl);
+        OpenAppWindow(_baseUrl);
         Application.Run();
     }
 
-    private static int PickFreeLoopbackPort()
+    private static void TryWakeExistingInstance()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
+        try
+        {
+            using var client = new NamedPipeClientStream(".", WakePipeName, PipeDirection.Out);
+            client.Connect(1200);
+            var msg = Encoding.UTF8.GetBytes("OPEN");
+            client.Write(msg, 0, msg.Length);
+            client.Flush();
+        }
+        catch { }
+    }
+
+    private static async Task ListenForWakeAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await using var pipe = new NamedPipeServerStream(WakePipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                await pipe.WaitForConnectionAsync(ct).ConfigureAwait(false);
+                OpenAppWindow(_baseUrl);
+            }
+            catch (OperationCanceledException) { break; }
+            catch { await Task.Delay(300, ct).ConfigureAwait(false); }
+        }
+    }
+
+    private static Icon LoadTrayIcon()
+    {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exe) && File.Exists(exe))
+            {
+                var extracted = Icon.ExtractAssociatedIcon(exe);
+                if (extracted is not null) return extracted;
+            }
+        }
+        catch { }
+
+        try
+        {
+            if (_iconBytes.Length > 0)
+            {
+                using var ms = new MemoryStream(_iconBytes);
+                return new Icon(ms);
+            }
+        }
+        catch { }
+
+        return (Icon)SystemIcons.Shield.Clone();
     }
 
     private static void OpenAppWindow(string url)
     {
         try
         {
-            // Open in frameless Microsoft Edge App Mode (built into Windows 10/11)
-            string[] edgePaths =
-            [
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft", "Edge", "Application", "msedge.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Microsoft", "Edge", "Application", "msedge.exe")
-            ];
-            var edge = edgePaths.FirstOrDefault(File.Exists);
-            if (edge != null)
+            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var profileDir = Path.Combine(localAppData, "Housekeeper", "AppShell");
+            Directory.CreateDirectory(profileDir);
+
+            string? browser = FindChromiumHost();
+            if (browser is not null)
             {
-                Process.Start(new ProcessStartInfo(edge, $"--app={url} --window-size=1120,760") { UseShellExecute = false });
+                var args =
+                    $"--app=\"{url}\" " +
+                    $"--user-data-dir=\"{profileDir}\" " +
+                    "--window-size=1180,790 " +
+                    "--no-first-run " +
+                    "--no-default-browser-check " +
+                    "--disable-extensions " +
+                    "--disable-background-mode";
+                Process.Start(new ProcessStartInfo(browser, args) { UseShellExecute = false });
                 return;
             }
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
@@ -84,117 +157,136 @@ internal static class Program
         catch { }
     }
 
-    private static async Task RunLoopbackServerAsync(int port, string token, CancellationToken ct)
+    private static string? FindChromiumHost()
     {
-        var listener = new HttpListener();
-        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-        listener.Start();
+        var pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 
-        var html = LoadEmbeddedHtml();
-
-        while (!ct.IsCancellationRequested)
-        {
-            try
-            {
-                var ctx = await listener.GetContextAsync();
-                _ = Task.Run(() => HandleRequestAsync(ctx, html, token), ct);
-            }
-            catch { break; }
-        }
+        string[] candidates =
+        [
+            Path.Combine(pf86, "Microsoft", "Edge", "Application", "msedge.exe"),
+            Path.Combine(pf, "Microsoft", "Edge", "Application", "msedge.exe"),
+            Path.Combine(local, "Microsoft", "Edge", "Application", "msedge.exe"),
+            Path.Combine(pf, "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(pf86, "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(local, "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(pf, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")
+        ];
+        return candidates.FirstOrDefault(File.Exists);
     }
 
-    private static string LoadEmbeddedHtml()
+    private static async Task<HttpResponsePayload> HandleRequestAsync(HttpRequestContext req)
+    {
+        if (req.Path == "/" || req.Path == "/index.html")
+            return new HttpResponsePayload(200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(_html));
+
+        if (req.Path == "/favicon.ico")
+            return new HttpResponsePayload(200, "image/x-icon", _iconBytes);
+
+        if (!req.Headers.TryGetValue("X-HK-Token", out var supplied) || supplied != _token)
+            return JsonResp(403, new { error = "Forbidden" });
+
+        object result = req.Path switch
+        {
+            "/api/info" => new
+            {
+                machine = Environment.MachineName,
+                os = RuntimeInformation.OSDescription,
+                arch = RuntimeInformation.OSArchitecture.ToString(),
+                version = SystemEngines.CurrentVersion,
+                commit = SystemEngines.SourceCommit,
+                home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                quarantine = SystemEngines.QuarantineRoot,
+                warpEndpoints = CloudflareVpnEngine.WarpEndpoints,
+                dnsPresets = SystemEngines.DnsPresets
+            },
+            "/api/warp" => await HandleWarpAsync(req.Body).ConfigureAwait(false),
+            "/api/cf/verify" => await HandleCfVerifyAsync(req.Body).ConfigureAwait(false),
+            "/api/cf/scan" => await CloudflareVpnEngine.ScanCleanIpsAsync(24, 443).ConfigureAwait(false),
+            "/api/clean/scan" => SystemEngines.ScanSafeJunk(),
+            "/api/clean/quarantine" => HandleQuarantine(req.Body),
+            "/api/quarantine/open" => OpenQuarantineEndpoint(),
+            "/api/space" => SystemEngines.BrowseFolder(req.Query.GetValueOrDefault("path") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)),
+            "/api/speed" => await SystemEngines.RunSpeedTestAsync().ConfigureAwait(false),
+            "/api/update" => await SystemEngines.CheckSelfUpdateAsync().ConfigureAwait(false),
+            "/api/open-url" => HandleOpenUrl(req.Body),
+            _ => new { error = "Unknown endpoint" }
+        };
+
+        return JsonResp(200, result);
+    }
+
+    private static async Task<object> HandleWarpAsync(byte[] body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        var root = doc.RootElement;
+        var ep = root.TryGetProperty("endpoint", out var e) ? e.GetString() ?? CloudflareVpnEngine.WarpEndpoints[0] : CloudflareVpnEngine.WarpEndpoints[0];
+        var heavy = root.TryGetProperty("heavyJunk", out var h) && h.GetBoolean();
+        return await CloudflareVpnEngine.GenerateAmneziaWarpAsync(ep, heavy, amnezia3x: true, registerOnline: true).ConfigureAwait(false);
+    }
+
+    private static async Task<object> HandleCfVerifyAsync(byte[] body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        var tok = doc.RootElement.GetProperty("token").GetString() ?? "";
+        return await CloudflareVpnEngine.VerifyTokenAsync(tok).ConfigureAwait(false);
+    }
+
+    private static object HandleQuarantine(byte[] body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        var paths = doc.RootElement.GetProperty("paths").EnumerateArray().Select(x => x.GetString()!).ToList();
+        int moved = SystemEngines.MoveToQuarantine(paths);
+        return new { moved, quarantine = SystemEngines.QuarantineRoot };
+    }
+
+    private static object OpenQuarantineEndpoint()
+    {
+        OpenFolderSafe(SystemEngines.QuarantineRoot);
+        return new { ok = true, path = SystemEngines.QuarantineRoot };
+    }
+
+    private static object HandleOpenUrl(byte[] body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        var url = doc.RootElement.TryGetProperty("url", out var u) ? (u.GetString() ?? "") : "";
+        if (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+        }
+        return new { ok = true };
+    }
+
+    private static void OpenFolderSafe(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(path);
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+        }
+        catch { }
+    }
+
+    private static HttpResponsePayload JsonResp(int status, object data)
+        => new(status, "application/json; charset=utf-8", JsonSerializer.SerializeToUtf8Bytes(data, JsonOpts));
+
+    private static string LoadEmbeddedText(string name)
     {
         var asm = Assembly.GetExecutingAssembly();
-        using var stream = asm.GetManifestResourceStream("Housekeeper.Windows.index.html")!;
+        using var stream = asm.GetManifestResourceStream(name)
+            ?? throw new InvalidOperationException($"Missing resource {name}");
         using var reader = new StreamReader(stream, Encoding.UTF8);
         return reader.ReadToEnd();
     }
 
-    private static async Task HandleRequestAsync(HttpListenerContext ctx, string html, string token)
+    private static byte[] LoadEmbeddedBytes(string name)
     {
-        try
-        {
-            var path = ctx.Request.Url?.AbsolutePath ?? "/";
-            if (path == "/" || path == "/index.html")
-            {
-                var bytes = Encoding.UTF8.GetBytes(html);
-                ctx.Response.ContentType = "text/html; charset=utf-8";
-                await ctx.Response.OutputStream.WriteAsync(bytes);
-                ctx.Response.Close();
-                return;
-            }
-
-            if (ctx.Request.Headers["X-HK-Token"] != token)
-            {
-                ctx.Response.StatusCode = 403;
-                ctx.Response.Close();
-                return;
-            }
-
-            object result = path switch
-            {
-                "/api/info" => new
-                {
-                    machine = Environment.MachineName,
-                    os = Environment.OSVersion.VersionString,
-                    arch = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString(),
-                    version = SystemEngines.CurrentVersion,
-                    quarantine = SystemEngines.QuarantineRoot,
-                    warpEndpoints = CloudflareVpnEngine.WarpEndpoints,
-                    dnsPresets = SystemEngines.DnsPresets
-                },
-                "/api/warp" => await HandleWarpAsync(ctx),
-                "/api/cf/verify" => await HandleCfVerifyAsync(ctx),
-                "/api/cf/scan" => await CloudflareVpnEngine.ScanCleanIpsAsync(24, 443),
-                "/api/clean/scan" => SystemEngines.ScanSafeJunk(),
-                "/api/clean/quarantine" => await HandleQuarantineAsync(ctx),
-                "/api/space" => SystemEngines.BrowseFolder(ctx.Request.QueryString["path"] ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)),
-                "/api/speed" => await SystemEngines.RunSpeedTestAsync(),
-                "/api/update" => await SystemEngines.CheckSelfUpdateAsync(),
-                _ => new { error = "Unknown endpoint" }
-            };
-
-            var json = JsonSerializer.SerializeToUtf8Bytes(result, JsonOpts);
-            ctx.Response.ContentType = "application/json; charset=utf-8";
-            await ctx.Response.OutputStream.WriteAsync(json);
-            ctx.Response.Close();
-        }
-        catch (Exception ex)
-        {
-            try
-            {
-                var err = JsonSerializer.SerializeToUtf8Bytes(new { error = ex.Message }, JsonOpts);
-                ctx.Response.StatusCode = 500;
-                ctx.Response.ContentType = "application/json; charset=utf-8";
-                await ctx.Response.OutputStream.WriteAsync(err);
-                ctx.Response.Close();
-            }
-            catch { }
-        }
-    }
-
-    private static async Task<object> HandleWarpAsync(HttpListenerContext ctx)
-    {
-        using var doc = await JsonDocument.ParseAsync(ctx.Request.InputStream);
-        var root = doc.RootElement;
-        var ep = root.TryGetProperty("endpoint", out var e) ? e.GetString() ?? CloudflareVpnEngine.WarpEndpoints[0] : CloudflareVpnEngine.WarpEndpoints[0];
-        var heavy = root.TryGetProperty("heavyJunk", out var h) && h.GetBoolean();
-        return await CloudflareVpnEngine.GenerateAmneziaWarpAsync(ep, heavy, amnezia3x: true, registerOnline: true);
-    }
-
-    private static async Task<object> HandleCfVerifyAsync(HttpListenerContext ctx)
-    {
-        using var doc = await JsonDocument.ParseAsync(ctx.Request.InputStream);
-        var tok = doc.RootElement.GetProperty("token").GetString() ?? "";
-        return await CloudflareVpnEngine.VerifyTokenAsync(tok);
-    }
-
-    private static async Task<object> HandleQuarantineAsync(HttpListenerContext ctx)
-    {
-        using var doc = await JsonDocument.ParseAsync(ctx.Request.InputStream);
-        var paths = doc.RootElement.GetProperty("paths").EnumerateArray().Select(x => x.GetString()!).ToList();
-        int moved = SystemEngines.MoveToQuarantine(paths);
-        return new { moved, quarantine = SystemEngines.QuarantineRoot };
+        var asm = Assembly.GetExecutingAssembly();
+        using var stream = asm.GetManifestResourceStream(name);
+        if (stream is null) return Array.Empty<byte>();
+        using var ms = new MemoryStream();
+        stream.CopyTo(ms);
+        return ms.ToArray();
     }
 }

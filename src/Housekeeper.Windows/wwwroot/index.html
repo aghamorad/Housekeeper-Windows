@@ -1,257 +1,764 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Housekeeper for Windows</title>
+<title>Housekeeper for Windows — Made by Morad</title>
+<link rel="icon" href="/favicon.ico" />
 <style>
   :root {
-    --bg: #1e0c10; --sidebar: #261015; --card: #2f161b; --card-hover: #3b1c22;
-    --ink: #f6ede8; --muted: #c9b3ac; --accent: #c9463e; --accent-hi: #e05d54;
-    --line: rgba(255,255,255,0.10); --ok: #46c278; --warn: #eab34b;
     --font-scale: 1;
+    --accent: #C9463E;
+    --accent-hi: #E35F56;
+    --accent-soft: rgba(201, 70, 62, 0.18);
+    --accent-border: rgba(227, 95, 86, 0.56);
+    --ok: #38C778;
+    --warn: #F0B43C;
+
+    --canvas-bg: #14080B;
+    --canvas-glow-a: rgba(201, 70, 62, 0.22);
+    --canvas-glow-b: rgba(128, 28, 38, 0.22);
+    --sheet-left: rgba(34, 14, 19, 0.86);
+    --sheet-right: rgba(40, 17, 23, 0.82);
+    --sheet-border: rgba(255, 232, 224, 0.14);
+    --sheet-shadow: 0 22px 54px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 240, 235, 0.08);
+
+    --surface: rgba(255, 236, 228, 0.055);
+    --surface-hover: rgba(255, 236, 228, 0.10);
+    --hairline: rgba(255, 236, 228, 0.11);
+    --ink: #FAF2EE;
+    --ink-muted: #CFB8B1;
+    --input-bg: rgba(18, 7, 10, 0.72);
+    --bubble-bg: rgba(36, 15, 20, 0.97);
   }
+
+  html[data-theme="light"] {
+    --accent: #B1352E;
+    --accent-hi: #CC473F;
+    --accent-soft: rgba(177, 53, 46, 0.13);
+    --accent-border: rgba(177, 53, 46, 0.46);
+    --ok: #179A57;
+    --warn: #BD8110;
+
+    --canvas-bg: #EFE7E3;
+    --canvas-glow-a: rgba(177, 53, 46, 0.13);
+    --canvas-glow-b: rgba(132, 36, 44, 0.10);
+    --sheet-left: rgba(252, 248, 246, 0.88);
+    --sheet-right: rgba(255, 252, 250, 0.86);
+    --sheet-border: rgba(68, 24, 28, 0.12);
+    --sheet-shadow: 0 18px 46px rgba(58, 20, 24, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+
+    --surface: rgba(68, 24, 28, 0.045);
+    --surface-hover: rgba(68, 24, 28, 0.085);
+    --hairline: rgba(68, 24, 28, 0.11);
+    --ink: #221013;
+    --ink-muted: #6E5155;
+    --input-bg: rgba(255, 255, 255, 0.92);
+    --bubble-bg: rgba(255, 252, 250, 0.98);
+  }
+
   * { box-sizing: border-box; }
-  html { font-size: calc(15px * var(--font-scale)); }
-  body { margin: 0; display: flex; height: 100vh; background: var(--bg); color: var(--ink);
-    font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; overflow: hidden; }
-  aside { width: 232px; background: var(--sidebar); border-right: 1px solid var(--line);
-    display: flex; flex-direction: column; padding: 16px 12px; gap: 6px; }
-  .brand { font-size: 1.05rem; font-weight: 700; padding: 6px 10px 12px; display: flex; align-items: center; justify-content: space-between; }
-  .nav-btn { background: transparent; color: var(--muted); border: 0; border-radius: 8px;
-    text-align: left; padding: 9px 12px; font-size: 0.92rem; cursor: pointer; transition: background 140ms, color 140ms, transform 120ms; }
-  .nav-btn:hover { background: var(--card-hover); color: var(--ink); }
-  .nav-btn.active { background: var(--accent); color: #fff; font-weight: 600; }
-  .nav-btn:active { transform: scale(0.98); }
-  .foot { margin-top: auto; font-size: 0.78rem; color: var(--muted); padding: 10px 10px 4px; border-top: 1px solid var(--line); }
-  main { flex: 1; overflow-y: auto; padding: 26px 32px; }
-  .wrap { max-width: 920px; margin: 0 auto; }
-  h1 { margin: 0 0 6px; font-size: 1.6rem; font-weight: 700; }
-  .sub { margin: 0 0 20px; color: var(--muted); font-size: 0.92rem; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
-  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
-  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; cursor: pointer;
-    text-align: left; color: var(--ink); transition: transform 140ms, background 140ms, border-color 140ms; }
-  .tile:hover { background: var(--card-hover); border-color: var(--accent-hi); transform: translateY(-2px); }
-  .tile b { display: block; font-size: 0.95rem; margin-bottom: 4px; }
-  .tile span { font-size: 0.8rem; color: var(--muted); }
-  button.btn { background: var(--card-hover); color: var(--ink); border: 1px solid var(--line);
-    border-radius: 8px; padding: 8px 14px; font-size: 0.88rem; font-weight: 600; cursor: pointer; transition: transform 120ms, background 140ms; }
-  button.btn:hover { border-color: var(--accent-hi); }
-  button.btn:active { transform: scale(0.97); }
-  button.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.btn.primary:hover { background: var(--accent-hi); }
-  input, select { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 8px;
-    padding: 8px 10px; font-size: 0.9rem; width: 100%; }
-  pre { background: #14070a; color: #f1dcd5; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 0.82rem; font-family: Consolas, monospace; }
+  ::selection { background: var(--accent-soft); color: var(--ink); }
+  :focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+
+  html { font-size: calc(14px * var(--font-scale)); -webkit-tap-highlight-color: transparent; }
+
+  body {
+    margin: 0;
+    height: 100dvh;
+    overflow: hidden;
+    background:
+      radial-gradient(620px 440px at 14% 12%, var(--canvas-glow-a), transparent 72%),
+      radial-gradient(660px 520px at 88% 86%, var(--canvas-glow-b), transparent 72%),
+      var(--canvas-bg);
+    color: var(--ink);
+    font-family: "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
+    line-height: 1.44;
+    caret-color: var(--accent-hi);
+  }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--hairline); border-radius: 999px; }
+
+  .shell { display: flex; gap: 14px; padding: 12px; height: 100dvh; width: 100%; }
+
+  .sheet {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    max-width: 100%;
+    border-radius: 26px;
+    border: 1px solid var(--sheet-border);
+    box-shadow: var(--sheet-shadow);
+    backdrop-filter: blur(22px) saturate(135%);
+    overflow: hidden;
+  }
+
+  .sheet-left { width: 258px; flex: 0 0 258px; background: var(--sheet-left); padding: 16px 12px; gap: 6px; }
+  .sheet-right { flex: 1 1 auto; background: var(--sheet-right); }
+
+  .brand { display: flex; align-items: center; gap: 10px; padding: 6px 8px 12px; }
+  .brand-mark {
+    width: 34px; height: 34px; border-radius: 11px;
+    background: linear-gradient(135deg, var(--accent-hi), #862028);
+    display: grid; place-items: center; flex-shrink: 0;
+    box-shadow: 0 5px 16px rgba(201, 70, 62, 0.34);
+  }
+  .brand-title { font-size: 1.06rem; font-weight: 750; letter-spacing: -0.015em; line-height: 1.15; }
+  .brand-sub { font-size: 0.74rem; color: var(--ink-muted); }
+
+  .nav-group { display: flex; flex-direction: column; gap: 4px; }
+  .nav-btn {
+    appearance: none; border: 1px solid transparent; background: transparent; color: var(--ink-muted);
+    border-radius: 999px; text-align: left; padding: 10px 14px; min-height: 40px;
+    font-size: 0.88rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 10px;
+    touch-action: manipulation;
+    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 120ms ease;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .nav-btn:hover { background: var(--surface-hover); color: var(--ink); }
+  }
+  .nav-btn:active { transform: scale(0.985); }
+  .nav-btn.active {
+    background: linear-gradient(135deg, var(--accent), #9E2A2E);
+    color: #fff;
+    box-shadow: 0 6px 18px rgba(201, 70, 62, 0.28);
+  }
+
+  .left-foot {
+    margin-top: auto;
+    border-top: 1px solid var(--hairline);
+    padding: 12px 10px 4px;
+    font-size: 0.77rem;
+    color: var(--ink-muted);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .stage-header {
+    display: flex; align-items: center; gap: 10px; padding: 13px 20px;
+    border-bottom: 1px solid var(--hairline); flex-shrink: 0;
+  }
+  .stage-title { font-size: 1.05rem; font-weight: 750; letter-spacing: -0.015em; }
+  .stage-sub { font-size: 0.79rem; color: var(--ink-muted); }
+  .header-actions { margin-left: auto; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+
+  .pill-btn {
+    appearance: none; border: 1px solid var(--hairline); background: var(--surface); color: var(--ink);
+    border-radius: 999px; padding: 7px 14px; min-height: 36px; font-size: 0.82rem; font-weight: 650;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px; touch-action: manipulation;
+    transition: background-color 130ms ease, border-color 130ms ease, transform 120ms ease;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .pill-btn:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--accent-border); }
+  }
+  .pill-btn:active:not(:disabled) { transform: scale(0.97); }
+  .pill-btn.primary {
+    background: linear-gradient(135deg, var(--accent-hi), #9E2A2E);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #fff;
+  }
+  .pill-btn.tour-pill { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-hi); }
+
+  .icon-btn {
+    appearance: none; border: 1px solid var(--hairline); background: var(--surface); color: var(--ink);
+    width: 36px; height: 36px; border-radius: 999px; display: grid; place-items: center; cursor: pointer;
+  }
+  .zoom-group { display: inline-flex; border: 1px solid var(--hairline); background: var(--surface); border-radius: 999px; overflow: hidden; }
+  .zoom-group button { appearance: none; border: 0; background: transparent; color: var(--ink); font-size: 0.76rem; font-weight: 700; padding: 0 9px; height: 34px; cursor: pointer; }
+  .zoom-group button:hover { background: var(--surface-hover); }
+
+  .stage-body { flex: 1 1 auto; overflow-y: auto; padding: 24px 28px; }
+  .wrap { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+
+  .screen { display: none; flex-direction: column; gap: 16px; }
+  .screen.active { display: flex; }
+
+  h1 { margin: 0; font-size: 1.52rem; font-weight: 800; letter-spacing: -0.02em; }
+  .sub { margin: 0; color: var(--ink-muted); font-size: 0.90rem; max-width: 68ch; }
+
+  .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .tile {
+    appearance: none; background: var(--surface); border: 1px solid var(--hairline); border-radius: 18px;
+    padding: 16px; text-align: left; color: var(--ink); cursor: pointer; display: flex; flex-direction: column; gap: 6px;
+    min-height: 102px; touch-action: manipulation;
+    transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease, border-color 140ms ease;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .tile:hover { background: var(--surface-hover); border-color: var(--accent-border); transform: translateY(-2px); }
+  }
+  .tile b { font-size: 0.96rem; }
+  .tile span { font-size: 0.80rem; color: var(--ink-muted); }
+
+  .panel {
+    background: var(--surface); border: 1px solid var(--hairline); border-radius: 20px;
+    padding: 18px 20px; display: flex; flex-direction: column; gap: 12px;
+  }
+
   .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  .status { font-size: 0.86rem; color: var(--ok); margin-top: 8px; }
-  .screen { display: none; }
-  .screen.active { display: block; animation: fadeIn 180ms ease-out; }
-  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+  .text-input, select {
+    background: var(--input-bg); color: var(--ink); border: 1px solid var(--hairline);
+    border-radius: 12px; padding: 8px 12px; min-height: 38px; font-size: 0.88rem;
+  }
+  pre {
+    margin: 0; background: var(--input-bg); border: 1px solid var(--hairline);
+    color: var(--ink); padding: 13px; border-radius: 14px; overflow-x: auto;
+    font-size: 0.80rem; font-family: "Cascadia Code", Consolas, monospace;
+  }
+  .list-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 9px 10px; border-bottom: 1px solid var(--hairline); font-size: 0.86rem;
+  }
+  .list-row:last-child { border-bottom: 0; }
+  .tabular { font-variant-numeric: tabular-nums; }
+  .status-msg { font-size: 0.86rem; color: var(--ok); font-weight: 600; }
+
+  .status-bar {
+    display: flex; align-items: center; gap: 10px; padding: 9px 20px;
+    border-top: 1px solid var(--hairline); font-size: 0.78rem; color: var(--ink-muted); flex-shrink: 0;
+  }
+
+  /* Modals */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(12, 4, 6, 0.65); backdrop-filter: blur(8px);
+    display: none; align-items: center; justify-content: center; padding: 20px; z-index: 900;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-box {
+    width: 100%; max-width: 450px; border-radius: 24px; background: var(--bubble-bg);
+    border: 1px solid var(--sheet-border); box-shadow: 0 26px 60px rgba(0, 0, 0, 0.48);
+    padding: 22px 24px; display: flex; flex-direction: column; gap: 13px;
+  }
+
+  /* Interactive Spotlight & Curved-Arrow Guided Tutorial (Housekeeper Maroon Aesthetic) */
+  .tour-layer { position: fixed; inset: 0; z-index: 1200; display: none; }
+  .tour-layer.open { display: block; }
+  .tour-svg { position: fixed; inset: 0; width: 100vw; height: 100dvh; pointer-events: none; }
+  .tour-ring {
+    position: fixed; border-radius: 18px; border: 2.5px solid var(--accent-hi);
+    box-shadow: 0 0 0 6px rgba(227, 95, 86, 0.24), 0 0 28px rgba(201, 70, 62, 0.42);
+    pointer-events: none;
+  }
+  .tour-bubble {
+    position: fixed; width: 344px; max-width: calc(100vw - 28px);
+    border-radius: 22px; background: var(--bubble-bg);
+    border: 1.5px solid var(--accent-border);
+    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.50);
+    padding: 18px 20px; display: flex; flex-direction: column; gap: 11px; z-index: 1210;
+  }
+  .tour-bot-head { display: flex; align-items: center; gap: 11px; }
+  .tour-bot-avatar {
+    width: 40px; height: 40px; border-radius: 13px;
+    background: linear-gradient(135deg, var(--accent-hi), #862028);
+    display: grid; place-items: center; flex-shrink: 0;
+  }
+  .tour-step-tag { font-size: 0.74rem; font-weight: 700; color: var(--accent-hi); font-variant-numeric: tabular-nums; }
+  .tour-title { font-size: 1.02rem; font-weight: 750; color: var(--ink); }
+  .tour-text { font-size: 0.87rem; color: var(--ink-muted); line-height: 1.48; }
+  .tour-footer { display: flex; align-items: center; gap: 8px; }
+  .tour-dots { display: flex; gap: 5px; margin-right: auto; }
+  .tour-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--hairline); }
+  .tour-dot.active { width: 18px; background: var(--accent-hi); }
+
+  @media (max-width: 880px) {
+    body { overflow-y: auto; overflow-x: hidden; height: auto; }
+    .shell { flex-direction: column; height: auto; min-height: 100dvh; }
+    .sheet-left { width: 100%; flex: 0 0 auto; }
+    .grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stage-header { flex-wrap: wrap; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition-duration: 0.01ms !important; }
+  }
 </style>
 </head>
 <body>
-  <aside>
-    <div class="brand"><span>Housekeeper</span><span style="font-size:0.72rem;color:var(--muted)">Win</span></div>
-    <button class="nav-btn active" data-tab="home">Dashboard</button>
-    <button class="nav-btn" data-tab="vpn">Cloudflare Clean VPN</button>
-    <button class="nav-btn" data-tab="clean">Clean Up (Quarantine)</button>
-    <button class="nav-btn" data-tab="space">Space Lens</button>
-    <button class="nav-btn" data-tab="speed">Speed Test</button>
-    <button class="nav-btn" data-tab="dns">DNS Switcher</button>
-    <button class="nav-btn" data-tab="about">Updates &amp; More Apps</button>
-    <div class="foot">Made by Morad · v0.1.0<br/>Ctrl+ / Ctrl- to zoom text</div>
-  </aside>
-  <main><div class="wrap">
-    <section id="home" class="screen active">
-      <h1>Housekeeper for Windows</h1>
-      <p class="sub" id="sysLine">Loading PC details…</p>
-      <div class="grid4">
-        <button class="tile" onclick="go('vpn')"><b>Clean VPN</b><span>AmneziaWG WARP &amp; Clean IPs</span></button>
-        <button class="tile" onclick="go('clean')"><b>Clean Up</b><span>Safe Quarantine, never deletes</span></button>
-        <button class="tile" onclick="go('speed')"><b>Speed Test</b><span>Download, upload &amp; ping</span></button>
-        <button class="tile" onclick="go('space')"><b>Space Lens</b><span>Real folder sizes</span></button>
+<div class="shell">
+  <!-- LEFT HOVERING MAROON GLASS SIDEBAR -->
+  <aside class="sheet sheet-left">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>
+        </svg>
       </div>
-      <div class="card">
-        <b>Zero-Risk Design</b>
-        <p class="sub" style="margin:6px 0 0">Cleaning moves files to your personal <code>Housekeeper Quarantine</code> folder so you can restore anything. Press <b>Ctrl+</b> or <b>Ctrl-</b> anytime to scale text size.</p>
-      </div>
-    </section>
-
-    <section id="vpn" class="screen">
-      <h1>Cloudflare Clean VPN</h1>
-      <p class="sub">Generate AmneziaWG WARP configs (8.6.112.x Iran endpoints + QUIC I1 disguise + Amnezia 3.0/3.1) or scan Clean Cloudflare IPs for VLESS.</p>
-      <div class="card">
-        <b>1. AmneziaWG WARP (Free — No Cloudflare Account Needed)</b>
-        <div class="row" style="margin:10px 0">
-          <select id="warpEp" style="max-width:300px"></select>
-          <label><input type="checkbox" id="warpHeavy" style="width:auto" /> Heavy Junk Packets</label>
-          <button class="btn primary" onclick="genWarp()">Generate Fresh WARP Config</button>
-        </div>
-        <div id="warpStatus" class="status"></div>
-        <pre id="warpOut" style="display:none"></pre>
-        <div id="warpActions" class="row" style="display:none;margin-top:8px">
-          <button class="btn primary" onclick="copyText('warpOut')">Copy Config</button>
-          <button class="btn" onclick="downloadWarp()">Save .conf</button>
-        </div>
-      </div>
-      <div class="card">
-        <b>2. Cloudflare API Token &amp; Clean IP Scanner</b>
-        <div class="row" style="margin:10px 0">
-          <input id="cfToken" type="password" placeholder="Paste Cloudflare API Token (optional)" style="flex:1" />
-          <button class="btn" onclick="verifyCf()">Verify Token</button>
-          <button class="btn primary" onclick="scanIps()">Scan Clean IPs (VPN Off)</button>
-        </div>
-        <div id="cfStatus" class="status"></div>
-        <div id="ipList" style="margin-top:10px"></div>
-      </div>
-    </section>
-
-    <section id="clean" class="screen">
-      <h1>Clean Up (Safe Quarantine)</h1>
-      <p class="sub">Moves temporary clutter into <code>Housekeeper Quarantine</code>. Nothing is permanently deleted.</p>
-      <div class="card">
-        <div class="row">
-          <button class="btn primary" onclick="scanJunk()">Scan Temp Junk</button>
-          <button class="btn" onclick="quarantineAll()">Move All Listed to Quarantine</button>
-        </div>
-        <div id="cleanStatus" class="status"></div>
-        <div id="cleanList" style="margin-top:10px"></div>
-      </div>
-    </section>
-
-    <section id="space" class="screen">
-      <h1>Space Lens</h1>
-      <p class="sub">Browse real folder and file sizes in your Windows user folder.</p>
-      <div class="card">
-        <button class="btn primary" onclick="loadSpace()">Scan Home Folder</button>
-        <div id="spaceList" style="margin-top:12px"></div>
-      </div>
-    </section>
-
-    <section id="speed" class="screen">
-      <h1>Speed Test</h1>
-      <p class="sub">Live Cloudflare Edge download, upload, ping, and jitter test.</p>
-      <div class="card">
-        <button class="btn primary" onclick="runSpeed()">Run Speed Test</button>
-        <div id="speedOut" style="margin-top:12px"></div>
-      </div>
-    </section>
-
-    <section id="dns" class="screen">
-      <h1>DNS Switcher (Windows)</h1>
-      <p class="sub">Iranian anti-sanction and default router DNS presets.</p>
-      <div class="card" id="dnsList"></div>
-    </section>
-
-    <section id="about" class="screen">
-      <h1>Updates &amp; More Apps by Morad</h1>
-      <div class="card">
-        <button class="btn primary" onclick="checkUpdate()">Check for Housekeeper Updates</button>
-        <div id="updateOut" class="status"></div>
-      </div>
-      <div class="card">
-        <b>More Apps by Morad</b>
-        <p class="sub" style="margin-top:8px">
-          • <a style="color:var(--accent-hi)" href="https://github.com/aghamorad/Housekeeper" target="_blank">Housekeeper for macOS</a> (Apple Silicon &amp; Intel)<br/>
-          • <a style="color:var(--accent-hi)" href="https://github.com/aghamorad/Housekeeper-Mini" target="_blank">Housekeeper Mini</a> (Android &amp; Meta Quest)<br/>
-          • <a style="color:var(--accent-hi)" href="https://github.com/aghamorad/Housekeeper-Windows" target="_blank">Housekeeper for Windows</a>
-        </p>
-      </div>
-    </section>
-  </div></main>
-  <div id="updateModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.55);align-items:center;justify-content:center;z-index:50">
-    <div class="card" style="max-width:440px;width:90%;margin:0;box-shadow:0 20px 50px rgba(0,0,0,0.45)">
-      <h1 style="font-size:1.25rem;margin-bottom:6px">Update Available</h1>
-      <p id="updateModalMsg" class="sub" style="margin-bottom:16px"></p>
-      <div class="row" style="justify-content:flex-end">
-        <button class="btn" onclick="document.getElementById('updateModal').style.display='none'">Later</button>
-        <a id="updateModalLink" class="btn primary" style="text-decoration:none" target="_blank" onclick="document.getElementById('updateModal').style.display='none'">Download Update</a>
+      <div>
+        <div class="brand-title">Housekeeper</div>
+        <div class="brand-sub">Windows Command Deck</div>
       </div>
     </div>
+
+    <nav id="tour-nav" class="nav-group" aria-label="Main navigation">
+      <button class="nav-btn active" data-tab="home" onclick="go('home')">Dashboard</button>
+      <button class="nav-btn" data-tab="vpn" onclick="go('vpn')">Cloudflare Clean VPN</button>
+      <button class="nav-btn" data-tab="clean" onclick="go('clean')">Clean Up (Quarantine)</button>
+      <button class="nav-btn" data-tab="space" onclick="go('space')">Space Lens</button>
+      <button class="nav-btn" data-tab="speed" onclick="go('speed')">Speed Test</button>
+      <button class="nav-btn" data-tab="dns" onclick="go('dns')">DNS Switcher</button>
+      <button class="nav-btn" data-tab="about" onclick="go('about')">Updates &amp; More Apps</button>
+    </nav>
+
+    <div class="left-foot">
+      <strong>Made by Morad · <span class="tabular" id="verLabel">v0.2.0</span></strong>
+      <span>Ctrl+ / Ctrl- to resize text</span>
+    </div>
+  </aside>
+
+  <!-- RIGHT HOVERING MAROON GLASS WORKSPACE -->
+  <main class="sheet sheet-right">
+    <header class="stage-header">
+      <div>
+        <div class="stage-title" id="headerTitle">Dashboard</div>
+        <div class="stage-sub" id="sysLine">Loading PC details…</div>
+      </div>
+      <div class="header-actions">
+        <button class="pill-btn tour-pill" onclick="startTour(0)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+          <span>Guide</span>
+        </button>
+        <div id="tour-zoom" class="zoom-group" title="Adjust text size (Ctrl+ / Ctrl-)">
+          <button onclick="adjustZoom(-0.08)">A-</button>
+          <button onclick="resetZoom()">A</button>
+          <button onclick="adjustZoom(0.08)">A+</button>
+        </div>
+        <button class="icon-btn" onclick="toggleTheme()" title="Switch Dark / Light theme" aria-label="Switch theme">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="stage-body">
+      <div class="wrap">
+        <section id="home" class="screen active">
+          <h1>Welcome to Housekeeper</h1>
+          <p class="sub">Everything here is safe to click. Cleaning always moves files into your personal Quarantine folder rather than deleting them permanently.</p>
+
+          <div id="tour-tiles" class="grid4">
+            <button class="tile" onclick="go('vpn')"><b>Clean VPN</b><span>AmneziaWG WARP &amp; Clean Cloudflare IPs</span></button>
+            <button class="tile" onclick="go('clean')"><b>Clean Up</b><span>Safe Quarantine — never permanently deletes</span></button>
+            <button class="tile" onclick="go('speed')"><b>Speed Test</b><span>Live Cloudflare download, upload &amp; ping</span></button>
+            <button class="tile" onclick="go('space')"><b>Space Lens</b><span>Browse real folder &amp; file sizes</span></button>
+          </div>
+
+          <div id="tour-safety" class="panel">
+            <strong>Zero-Risk Quarantine Safety Net</strong>
+            <p class="sub">Any temporary clutter you clean goes into <code id="quarantinePath">Housekeeper Quarantine</code> inside your user folder so you can restore anything with one click.</p>
+            <div class="row">
+              <button class="pill-btn" onclick="openQuarantine()">Open Quarantine Folder</button>
+              <button class="pill-btn tour-pill" onclick="startTour(0)">Take the 30-second interactive guide</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="vpn" class="screen">
+          <h1>Cloudflare Clean VPN</h1>
+          <p class="sub">Generate AmneziaWG WARP configs (8.6.112.x Iran endpoints + QUIC I1 disguise + Amnezia 3.0/3.1) or scan Clean Cloudflare IPv4 addresses.</p>
+          <div class="panel">
+            <strong>1. AmneziaWG WARP (Free — No Cloudflare Account Needed)</strong>
+            <div class="row">
+              <select id="warpEp" style="min-width:240px"></select>
+              <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="warpHeavy" /> Heavy Junk Packets</label>
+              <button class="pill-btn primary" onclick="genWarp()">Generate Fresh WARP Config</button>
+            </div>
+            <div id="warpStatus" class="status-msg"></div>
+            <pre id="warpOut" style="display:none"></pre>
+            <div id="warpActions" class="row" style="display:none">
+              <button class="pill-btn primary" onclick="copyPre('warpOut')">Copy Config</button>
+              <button class="pill-btn" onclick="downloadWarp()">Save .conf</button>
+            </div>
+          </div>
+          <div class="panel">
+            <strong>2. Cloudflare API Token &amp; Clean IP Scanner</strong>
+            <div class="row">
+              <input class="text-input" id="cfToken" type="password" placeholder="Paste Cloudflare API Token (optional)" style="flex:1;min-width:220px" />
+              <button class="pill-btn" onclick="verifyCf()">Verify Token</button>
+              <button class="pill-btn primary" onclick="scanIps()">Scan Clean IPs (VPN Off)</button>
+            </div>
+            <div id="cfStatus" class="status-msg"></div>
+            <div id="ipList"></div>
+          </div>
+        </section>
+
+        <section id="clean" class="screen">
+          <h1>Clean Up (Safe Quarantine)</h1>
+          <p class="sub">Moves temporary Windows clutter into your personal <code>Housekeeper Quarantine</code> folder. Nothing is permanently deleted, and system folders are always protected.</p>
+          <div class="panel">
+            <div class="row">
+              <button class="pill-btn primary" onclick="scanJunk()">Scan Temp Junk</button>
+              <button class="pill-btn" onclick="quarantineAll()">Move Listed to Quarantine</button>
+              <button class="pill-btn" onclick="openQuarantine()">Open Quarantine Folder</button>
+            </div>
+            <div id="cleanStatus" class="status-msg"></div>
+            <div id="cleanList"></div>
+          </div>
+        </section>
+
+        <section id="space" class="screen">
+          <h1>Space Lens</h1>
+          <p class="sub">Click any folder to inspect what is taking up space inside your Windows user directory.</p>
+          <div class="panel">
+            <div class="row">
+              <button class="pill-btn primary" onclick="loadSpace()">Scan Home Folder</button>
+              <button class="pill-btn" id="spaceUpBtn" onclick="spaceGoUp()" style="display:none">Up one folder</button>
+              <span id="spacePathLabel" style="font-size:0.82rem;color:var(--ink-muted)"></span>
+            </div>
+            <div id="spaceList"></div>
+          </div>
+        </section>
+
+        <section id="speed" class="screen">
+          <h1>Speed Test</h1>
+          <p class="sub">Live Cloudflare Edge download, upload, ping, and jitter check.</p>
+          <div class="panel">
+            <div class="row"><button class="pill-btn primary" onclick="runSpeed()">Run Speed Test</button></div>
+            <div id="speedOut"></div>
+          </div>
+        </section>
+
+        <section id="dns" class="screen">
+          <h1>DNS Switcher (Iranian Presets)</h1>
+          <p class="sub">Verified Iranian anti-sanction DNS servers and default router DNS settings.</p>
+          <div class="panel" id="dnsList"></div>
+        </section>
+
+        <section id="about" class="screen">
+          <h1>Updates &amp; More Apps by Morad</h1>
+          <div class="panel">
+            <strong>Self-Update Check</strong>
+            <div class="row">
+              <button class="pill-btn primary" onclick="checkUpdate(false)">Check for Updates</button>
+              <span id="updateOut" class="status-msg"></span>
+            </div>
+          </div>
+          <div id="tour-apps" class="panel">
+            <strong>More Apps by Morad</strong>
+            <div class="list-row"><div><strong>RouteSweep (Windows &amp; macOS)</strong><div class="sub">Find the VPN server, protocol &amp; port that actually carries traffic</div></div><button class="pill-btn" onclick="openExternal('https://github.com/aghamorad/routesweep')">Open</button></div>
+            <div class="list-row"><div><strong>Housekeeper (macOS)</strong><div class="sub">Safe Mac cleaner, uninstaller, AI Junk &amp; VPN toolkit</div></div><button class="pill-btn" onclick="openExternal('https://github.com/aghamorad/Housekeeper')">Open</button></div>
+            <div class="list-row"><div><strong>Housekeeper Mini (Android &amp; Quest)</strong><div class="sub">Mobile Clean VPN, AI Junk &amp; Route Sweep</div></div><button class="pill-btn" onclick="openExternal('https://github.com/aghamorad/Housekeeper-Mini')">Open</button></div>
+            <div class="list-row"><div><strong>Bookbind</strong><div class="sub">Combine loose audio files into chaptered M4B audiobooks</div></div><button class="pill-btn" onclick="openExternal('https://github.com/aghamorad/bookbind')">Open</button></div>
+            <div class="list-row"><div><strong>Virastar</strong><div class="sub">Persian writing, dictation &amp; editing studio</div></div><button class="pill-btn" onclick="openExternal('https://github.com/aghamorad/virastar')">Open</button></div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <footer class="status-bar">
+      <span>Safe Quarantine enabled · Zero permanent deletes</span>
+      <span style="margin-left:auto">Made by Morad</span>
+    </footer>
+  </main>
+</div>
+
+<!-- UPDATE AVAILABLE POP-UP MODAL -->
+<div id="updateModal" class="modal-backdrop" role="dialog" aria-modal="true">
+  <div class="modal-box">
+    <strong style="font-size:1.15rem">A new update is ready</strong>
+    <p id="updateModalMsg" class="sub"></p>
+    <div class="row" style="justify-content:flex-end">
+      <button class="pill-btn" onclick="closeModal('updateModal')">Later</button>
+      <button class="pill-btn primary" onclick="openUpdateLink()">Update Now</button>
+    </div>
   </div>
+</div>
+
+<!-- INTERACTIVE SPOTLIGHT + CURVED-ARROW SPEECH-BUBBLE TUTORIAL -->
+<div id="tourLayer" class="tour-layer" role="dialog" aria-modal="true" aria-label="Housekeeper Interactive Guide">
+  <svg class="tour-svg">
+    <defs>
+      <mask id="tourSpotlightMask">
+        <rect x="0" y="0" width="100%" height="100%" fill="white" />
+        <rect id="tourCutout" x="0" y="0" width="0" height="0" rx="18" ry="18" fill="black" />
+      </mask>
+      <marker id="tourArrowHead" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+        <path d="M 1 1.5 L 10 6 L 1 10.5 z" fill="#E35F56" />
+      </marker>
+    </defs>
+    <rect x="0" y="0" width="100%" height="100%" fill="rgba(12, 4, 6, 0.72)" mask="url(#tourSpotlightMask)" />
+    <path id="tourArrowPath" d="" fill="none" stroke="#E35F56" stroke-width="3" stroke-linecap="round" stroke-dasharray="7 5" marker-end="url(#tourArrowHead)" />
+  </svg>
+  <div id="tourRing" class="tour-ring"></div>
+  <div id="tourBubble" class="tour-bubble">
+    <div class="tour-bot-head">
+      <div class="tour-bot-avatar" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="12" y1="3" x2="12" y2="6"/><circle cx="12" cy="2.5" r="1.2" fill="#ffffff"/>
+          <rect x="4" y="6" width="16" height="12" rx="4.5"/>
+          <circle cx="9.2" cy="11.5" r="1.3" fill="#ffffff"/><circle cx="14.8" cy="11.5" r="1.3" fill="#ffffff"/>
+          <path d="M9.5 15c.9.9 4.1.9 5 0"/>
+        </svg>
+      </div>
+      <div>
+        <div class="tour-step-tag" id="tourStepTag">Step 1 of 4</div>
+        <div class="tour-title" id="tourTitle"></div>
+      </div>
+    </div>
+    <div class="tour-text" id="tourText"></div>
+    <div class="tour-footer">
+      <div class="tour-dots" id="tourDots"></div>
+      <button class="pill-btn" style="padding:5px 10px;min-height:32px" onclick="endTour(true)">Skip</button>
+      <button class="pill-btn" id="tourBackBtn" style="padding:5px 11px;min-height:32px" onclick="stepTour(-1)">Back</button>
+      <button class="pill-btn primary" id="tourNextBtn" style="padding:5px 13px;min-height:32px" onclick="stepTour(1)">Next</button>
+    </div>
+  </div>
+</div>
+
 <script>
-const TOKEN = new URLSearchParams(location.search).get('token') || '';
-let zoom = 1.0;
+const params = new URLSearchParams(location.search);
+const TOKEN = params.get('token') || '';
+const IS_DEMO = params.get('demo') === '1';
+
+const TAB_TITLES = {
+  home: 'Dashboard', vpn: 'Cloudflare Clean VPN', clean: 'Clean Up (Safe Quarantine)',
+  space: 'Space Lens', speed: 'Speed Test', dns: 'DNS Switcher', about: 'Updates & More Apps'
+};
+
+const TOUR_STEPS = [
+  { target: '#tour-nav', title: '1. Every tool lives in this sidebar', text: 'Jump between Cloudflare Clean VPN, Safe Quarantine Clean Up, Space Lens, Speed Test, and Iranian DNS presets in one click.' },
+  { target: '#tour-tiles', title: '2. Quick-launch tiles', text: 'Not sure where to start? Pick any of these four cards to generate an AmneziaWG WARP VPN config, clean temp clutter, or test your connection.' },
+  { target: '#tour-safety', title: '3. Nothing is ever permanently deleted', text: 'Housekeeper always moves clutter into your personal Quarantine folder first, so you can open it and restore anything anytime.' },
+  { target: '#tour-zoom', title: '4. Comfortable text size & themes', text: 'Tap A+ or A- (or press Ctrl+ / Ctrl-) to make text larger, toggle Dark or Light mode, and click Guide anytime to replay this walkthrough.' }
+];
+
+let zoom = parseFloat(localStorage.getItem('hk.zoom') || '1') || 1;
+let theme = localStorage.getItem('hk.theme') || 'dark';
 let lastJunk = [];
+let homePath = '';
+let currentSpacePath = '';
+let updateUrl = 'https://github.com/aghamorad/Housekeeper-Windows/releases/latest';
+let tourIndex = -1;
+
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+function jsStr(s) { return esc(JSON.stringify(String(s ?? ''))); }
+
 async function api(path, body) {
+  if (IS_DEMO) return demoApi(path);
   const opts = { headers: { 'X-HK-Token': TOKEN } };
   if (body) { opts.method = 'POST'; opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
   const r = await fetch(path, opts);
   return r.json();
 }
+
 function go(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+  document.getElementById('headerTitle').textContent = TAB_TITLES[id] || 'Housekeeper';
 }
-document.querySelectorAll('.nav-btn').forEach(b => b.onclick = () => go(b.dataset.tab));
-window.addEventListener('keydown', e => {
-  if (e.ctrlKey && (e.key === '=' || e.key === '+')) { e.preventDefault(); zoom = Math.min(1.4, zoom + 0.08); document.documentElement.style.setProperty('--font-scale', zoom); }
-  if (e.ctrlKey && e.key === '-') { e.preventDefault(); zoom = Math.max(0.85, zoom - 0.08); document.documentElement.style.setProperty('--font-scale', zoom); }
-  if (e.ctrlKey && e.key === '0') { e.preventDefault(); zoom = 1.0; document.documentElement.style.setProperty('--font-scale', zoom); }
-});
-function fmt(b) { if (b > 1e9) return (b/1e9).toFixed(2)+' GB'; if (b > 1e6) return (b/1e6).toFixed(1)+' MB'; return (b/1e3).toFixed(0)+' KB'; }
+
+function applyTheme(t) {
+  theme = t === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', theme);
+  localStorage.setItem('hk.theme', theme);
+}
+function toggleTheme() { applyTheme(theme === 'dark' ? 'light' : 'dark'); }
+function applyZoom(v) {
+  zoom = Number(Math.max(0.85, Math.min(1.4, v)).toFixed(2));
+  document.documentElement.style.setProperty('--font-scale', String(zoom));
+  localStorage.setItem('hk.zoom', String(zoom));
+}
+function adjustZoom(d) { applyZoom(zoom + d); }
+function resetZoom() { applyZoom(1.0); }
+
+function fmt(b) { if (b > 1e9) return (b/1e9).toFixed(2)+' GB'; if (b > 1e6) return (b/1e6).toFixed(1)+' MB'; return Math.max(1, Math.round(b/1e3))+' KB'; }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+function openExternal(url) {
+  if (IS_DEMO) { window.open(url, '_blank', 'noopener'); return; }
+  api('/api/open-url', { url });
+}
+function openUpdateLink() { closeModal('updateModal'); openExternal(updateUrl); }
+
 async function init() {
+  applyTheme(theme);
+  applyZoom(zoom);
   const info = await api('/api/info');
-  document.getElementById('sysLine').textContent = `${info.machine} · ${info.os} · ${info.arch} · Quarantine: ${info.quarantine}`;
+  homePath = info.home || '';
+  document.getElementById('verLabel').textContent = 'v' + (info.version || '0.2.0');
+  document.getElementById('sysLine').textContent = `${info.machine} · ${info.os} · ${info.arch}`;
+  document.getElementById('quarantinePath').textContent = info.quarantine || 'Housekeeper Quarantine';
+
   const sel = document.getElementById('warpEp');
+  sel.innerHTML = '';
   (info.warpEndpoints || []).forEach(ep => { const o = document.createElement('option'); o.value = ep; o.textContent = ep; sel.appendChild(o); });
+
   document.getElementById('dnsList').innerHTML = (info.dnsPresets || []).map(d =>
-    `<div style="padding:8px 0;border-bottom:1px solid var(--line)"><b>${d.name}</b> <span style="color:var(--muted)">${d.primary} ${d.secondary}</span><div style="font-size:0.8rem;color:var(--muted)">${d.description}</div></div>`
+    `<div class="list-row"><div><strong>${esc(d.name)}</strong><div class="sub">${esc(d.description)}</div></div><code class="tabular">${esc((d.primary + ' ' + d.secondary).trim() || 'DHCP')}</code></div>`
   ).join('');
+
   if (location.hash) go(location.hash.slice(1));
-  checkUpdate(true);
+
+  if (params.get('tour') === '1' || (!IS_DEMO && !localStorage.getItem('hk.tourDone.v1'))) {
+    const startIdx = parseInt(params.get('step') || '0', 10) || 0;
+    setTimeout(() => startTour(startIdx), 240);
+  }
+  if (IS_DEMO && params.get('theme') === 'light') applyTheme('light');
+  setTimeout(() => checkUpdate(true), 1600);
 }
+
 async function genWarp() {
   document.getElementById('warpStatus').textContent = 'Generating Curve25519 keys & registering with Cloudflare WARP…';
   const res = await api('/api/warp', { endpoint: document.getElementById('warpEp').value, heavyJunk: document.getElementById('warpHeavy').checked });
-  document.getElementById('warpStatus').textContent = res.message || res.error;
-  if (res.confText) { const pre = document.getElementById('warpOut'); pre.textContent = res.confText; pre.style.display = 'block'; document.getElementById('warpActions').style.display = 'flex'; }
+  document.getElementById('warpStatus').textContent = res.message || res.error || '';
+  if (res.confText) {
+    const pre = document.getElementById('warpOut');
+    pre.textContent = res.confText;
+    pre.style.display = 'block';
+    document.getElementById('warpActions').style.display = 'flex';
+  }
 }
-function copyText(id) { navigator.clipboard.writeText(document.getElementById(id).textContent); document.getElementById('warpStatus').textContent = 'Copied to clipboard.'; }
+function copyPre(id) { navigator.clipboard.writeText(document.getElementById(id).textContent); document.getElementById('warpStatus').textContent = 'Copied to clipboard.'; }
 function downloadWarp() {
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([document.getElementById('warpOut').textContent], {type:'text/plain'}));
-  a.download = 'housekeeper-amnezia-warp.conf'; a.click();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([document.getElementById('warpOut').textContent], { type: 'text/plain' }));
+  a.download = 'housekeeper-amnezia-warp.conf';
+  a.click();
 }
 async function verifyCf() {
   const res = await api('/api/cf/verify', { token: document.getElementById('cfToken').value });
-  document.getElementById('cfStatus').textContent = res.error ? res.error : `Connected: ${res.accountName} (${res.subdomain || 'no subdomain'}). Workers: ${(res.workers||[]).join(', ') || 'none'}`;
+  document.getElementById('cfStatus').textContent = res.error ? res.error : `Connected: ${res.accountName} (${res.subdomain || 'no subdomain'}). Workers: ${(res.workers || []).join(', ') || 'none'}`;
 }
 async function scanIps() {
   document.getElementById('cfStatus').textContent = 'Scanning 24 Cloudflare IPv4 addresses…';
   const list = await api('/api/cf/scan');
   document.getElementById('cfStatus').textContent = `Found ${list.length} clean IPs.`;
-  document.getElementById('ipList').innerHTML = list.map(i => `<div style="padding:5px 0;border-bottom:1px solid var(--line)"><code>${i.ip}</code> · <b>${i.latencyMs} ms</b> · ${i.quality}</div>`).join('');
+  document.getElementById('ipList').innerHTML = list.map(i =>
+    `<div class="list-row"><code>${esc(i.ip)}</code><span class="tabular"><strong>${esc(i.latencyMs)} ms</strong> · ${esc(i.quality)}</span></div>`
+  ).join('');
 }
 async function scanJunk() {
   lastJunk = await api('/api/clean/scan');
-  document.getElementById('cleanStatus').textContent = `Found ${lastJunk.length} temp items.`;
-  document.getElementById('cleanList').innerHTML = lastJunk.slice(0, 30).map(i => `<div style="padding:4px 0;font-size:0.85rem">${i.name} — <b>${fmt(i.sizeBytes)}</b></div>`).join('');
+  document.getElementById('cleanStatus').textContent = `Found ${lastJunk.length} temporary items.`;
+  document.getElementById('cleanList').innerHTML = lastJunk.slice(0, 40).map(i =>
+    `<div class="list-row"><span>${esc(i.name)}</span><strong class="tabular">${fmt(i.sizeBytes)}</strong></div>`
+  ).join('');
 }
 async function quarantineAll() {
   if (!lastJunk.length) return;
   const res = await api('/api/clean/quarantine', { paths: lastJunk.map(i => i.path) });
-  document.getElementById('cleanStatus').textContent = `Moved ${res.moved} items safely to ${res.quarantine}.`;
+  document.getElementById('cleanStatus').textContent = `Moved ${res.moved} items safely into ${res.quarantine}.`;
 }
-async function loadSpace() {
-  const list = await api('/api/space');
-  document.getElementById('spaceList').innerHTML = list.slice(0, 30).map(i => `<div style="padding:5px 0;border-bottom:1px solid var(--line)">${i.isDirectory ? '[Folder]' : '[File]'} ${i.name} — <b>${fmt(i.sizeBytes)}</b></div>`).join('');
+async function openQuarantine() { await api('/api/quarantine/open', {}); }
+
+async function loadSpace(targetPath) {
+  const p = targetPath || homePath;
+  currentSpacePath = p;
+  document.getElementById('spacePathLabel').textContent = p;
+  document.getElementById('spaceUpBtn').style.display = (p && homePath && p !== homePath) ? 'inline-flex' : 'none';
+  const list = await api('/api/space?path=' + encodeURIComponent(p));
+  document.getElementById('spaceList').innerHTML = list.slice(0, 40).map(i =>
+    `<div class="list-row">
+      ${i.isDirectory
+        ? `<button class="pill-btn" style="padding:4px 10px;min-height:30px" onclick="loadSpace(${jsStr(i.path)})">Folder: ${esc(i.name)}</button>`
+        : `<span>${esc(i.name)}</span>`}
+      <strong class="tabular">${fmt(i.sizeBytes)}</strong>
+    </div>`
+  ).join('');
 }
+function spaceGoUp() {
+  if (!currentSpacePath) return;
+  const idx = Math.max(currentSpacePath.lastIndexOf('\\'), currentSpacePath.lastIndexOf('/'));
+  if (idx > 2) loadSpace(currentSpacePath.slice(0, idx));
+}
+
 async function runSpeed() {
   document.getElementById('speedOut').textContent = 'Testing Cloudflare Edge speed…';
   const r = await api('/api/speed');
-  document.getElementById('speedOut').innerHTML = `<b>${r.verdict}</b><br/>Download: <b>${r.downloadMbps} Mbps</b> · Upload: <b>${r.uploadMbps} Mbps</b> · Ping: <b>${r.pingMs} ms</b> (Jitter ${r.jitterMs} ms)`;
+  document.getElementById('speedOut').innerHTML = `<strong>${esc(r.verdict)}</strong><div class="sub tabular" style="margin-top:4px">Download: <strong>${esc(r.downloadMbps)} Mbps</strong> · Upload: <strong>${esc(r.uploadMbps)} Mbps</strong> · Ping: <strong>${esc(r.pingMs)} ms</strong> (Jitter ${esc(r.jitterMs)} ms)</div>`;
 }
-async function checkUpdate(silent = false) {
+
+async function checkUpdate(silent) {
   const r = await api('/api/update');
-  document.getElementById('updateOut').textContent = r.message;
+  document.getElementById('updateOut').textContent = r.message || '';
   if (r.updateAvailable) {
-    document.getElementById('updateModalMsg').textContent = `${r.message} (You are on v${r.currentVersion}.)`;
-    document.getElementById('updateModalLink').href = r.url;
-    document.getElementById('updateModal').style.display = 'flex';
+    updateUrl = r.url || updateUrl;
+    document.getElementById('updateModalMsg').textContent = `${r.message} (Currently on v${r.currentVersion}.)`;
+    document.getElementById('updateModal').classList.add('open');
+  } else if (!silent) {
+    document.getElementById('updateOut').textContent = r.message || 'Up to date.';
   }
 }
+
+// --- Interactive Spotlight Tour ---
+function startTour(index = 0) {
+  go('home');
+  tourIndex = Math.max(0, Math.min(TOUR_STEPS.length - 1, index));
+  document.getElementById('tourLayer').classList.add('open');
+  positionTour();
+}
+function stepTour(d) {
+  const next = tourIndex + d;
+  if (next < 0) return;
+  if (next >= TOUR_STEPS.length) { endTour(true); return; }
+  tourIndex = next;
+  positionTour();
+}
+function endTour(markDone) {
+  tourIndex = -1;
+  document.getElementById('tourLayer').classList.remove('open');
+  if (markDone) localStorage.setItem('hk.tourDone.v1', '1');
+}
+function positionTour() {
+  if (tourIndex < 0) return;
+  const step = TOUR_STEPS[tourIndex];
+  const el = document.querySelector(step.target);
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  const pad = 8;
+  const rx = Math.max(6, r.left - pad), ry = Math.max(6, r.top - pad);
+  const rw = Math.min(window.innerWidth - rx - 6, r.width + pad * 2);
+  const rh = Math.min(window.innerHeight - ry - 6, r.height + pad * 2);
+
+  const cut = document.getElementById('tourCutout');
+  cut.setAttribute('x', rx); cut.setAttribute('y', ry); cut.setAttribute('width', rw); cut.setAttribute('height', rh);
+  const ring = document.getElementById('tourRing');
+  ring.style.left = rx + 'px'; ring.style.top = ry + 'px'; ring.style.width = rw + 'px'; ring.style.height = rh + 'px';
+
+  document.getElementById('tourStepTag').textContent = `Step ${tourIndex + 1} of ${TOUR_STEPS.length}`;
+  document.getElementById('tourTitle').textContent = step.title;
+  document.getElementById('tourText').textContent = step.text;
+  document.getElementById('tourBackBtn').style.display = tourIndex === 0 ? 'none' : 'inline-flex';
+  document.getElementById('tourNextBtn').textContent = tourIndex === TOUR_STEPS.length - 1 ? 'Got it!' : 'Next';
+  document.getElementById('tourDots').innerHTML = TOUR_STEPS.map((_, i) => `<span class="tour-dot${i === tourIndex ? ' active' : ''}"></span>`).join('');
+
+  const bubble = document.getElementById('tourBubble');
+  const bw = bubble.offsetWidth || 344, bh = bubble.offsetHeight || 195;
+  const vw = window.innerWidth, vh = window.innerHeight, gap = 44;
+  let bx, by, ax1, ay1, ax2, ay2, cx, cy;
+  if (rx + rw + gap + bw < vw - 16) {
+    bx = rx + rw + gap; by = Math.max(18, Math.min(vh - bh - 18, ry + (rh - bh) / 2));
+    ax1 = bx - 4; ay1 = by + Math.min(bh - 30, Math.max(30, (ry + rh / 2) - by));
+    ax2 = rx + rw + 6; ay2 = ry + rh / 2; cx = (ax1 + ax2) / 2; cy = Math.min(ay1, ay2) - 22;
+  } else if (ry + rh + gap + bh < vh - 16) {
+    bx = Math.max(18, Math.min(vw - bw - 18, rx + (rw - bw) / 2)); by = ry + rh + gap;
+    ax1 = bx + bw * 0.5; ay1 = by - 4; ax2 = rx + rw * 0.5; ay2 = ry + rh + 6; cx = ax1 + 22; cy = (ay1 + ay2) / 2;
+  } else {
+    bx = Math.max(18, Math.min(vw - bw - 18, rx)); by = Math.max(18, ry - bh - gap);
+    ax1 = bx + bw * 0.5; ay1 = by + bh + 4; ax2 = rx + rw * 0.5; ay2 = ry - 6; cx = ax1 - 22; cy = (ay1 + ay2) / 2;
+  }
+  bubble.style.left = bx + 'px'; bubble.style.top = by + 'px';
+  document.getElementById('tourArrowPath').setAttribute('d', `M ${ax1} ${ay1} Q ${cx} ${cy} ${ax2} ${ay2}`);
+}
+
+window.addEventListener('resize', () => { if (tourIndex >= 0) positionTour(); });
+window.addEventListener('keydown', e => {
+  if (tourIndex >= 0) {
+    if (e.key === 'Escape') { e.preventDefault(); endTour(true); }
+    else if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); stepTour(1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); stepTour(-1); }
+    return;
+  }
+  if (e.ctrlKey && (e.key === '=' || e.key === '+')) { e.preventDefault(); adjustZoom(0.08); }
+  if (e.ctrlKey && e.key === '-') { e.preventDefault(); adjustZoom(-0.08); }
+  if (e.ctrlKey && e.key === '0') { e.preventDefault(); resetZoom(); }
+});
+
+function demoApi(path) {
+  if (path === '/api/info') return { machine: 'WINDOWS-PC', os: 'Microsoft Windows 11', arch: 'X64', version: '0.2.0', home: 'C:\\Users\\Friend', quarantine: 'C:\\Users\\Friend\\Housekeeper Quarantine', warpEndpoints: ['8.6.112.224:5279'], dnsPresets: [{ name: 'Shecan', primary: '178.22.122.100', secondary: '185.51.200.2', description: 'Iranian anti-sanction DNS.' }] };
+  if (path === '/api/update') return { updateAvailable: false, currentVersion: '0.2.0', message: 'Housekeeper v0.2.0 is up to date.' };
+  return [];
+}
+
 init();
 </script>
 </body>

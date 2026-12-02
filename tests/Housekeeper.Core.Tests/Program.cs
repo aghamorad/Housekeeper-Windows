@@ -50,4 +50,15 @@ File.WriteAllText(tmpFile, "safe test");
 int moved = SystemEngines.MoveToQuarantine([tmpFile]);
 Assert(moved == 1 && !File.Exists(tmpFile), "Quarantine move");
 
-Console.WriteLine("Housekeeper.Core.Tests: ALL 7 SUITES PASSED.");
+// 8. Regression: Numeric SemVer comparison (0.10.0 > 0.9.0; lexicographic string.Compare fails this!)
+Assert(SystemEngines.IsNewerVersion("0.10.0", "0.9.0"), "SemVer 0.10.0 > 0.9.0");
+Assert(SystemEngines.IsNewerVersion("0.2.0", "0.1.0"), "SemVer 0.2.0 > 0.1.0");
+Assert(!SystemEngines.IsNewerVersion("0.2.0", "0.2.0"), "SemVer equal");
+Assert(!SystemEngines.IsNewerVersion("0.1.9", "0.2.0"), "SemVer older");
+
+// 9. Regression: Protected paths must never be quarantined
+Assert(SystemEngines.IsProtectedPath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), "UserProfile protected");
+Assert(SystemEngines.IsProtectedPath("/"), "Root protected");
+Assert(SystemEngines.MoveToQuarantine([Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)]) == 0, "Refuse quarantine of user profile");
+
+Console.WriteLine("Housekeeper.Core.Tests: ALL 9 SUITES PASSED.");

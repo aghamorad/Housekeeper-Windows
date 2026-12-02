@@ -1,5 +1,6 @@
 bin/
 obj/
 dist/
+.build/
 .vs/
 .DS_Store

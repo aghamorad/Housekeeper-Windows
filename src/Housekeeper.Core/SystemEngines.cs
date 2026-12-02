@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Text.Json;
 
 namespace Housekeeper.Core;
@@ -11,8 +12,17 @@ public record SelfUpdateStatus(string CurrentVersion, string LatestVersion, bool
 
 public static class SystemEngines
 {
-    public const string CurrentVersion = "0.1.0";
+    public const string CurrentVersion = "0.2.0";
     public const string GitHubRepo = "aghamorad/Housekeeper-Windows";
+
+    public static string SourceCommit
+    {
+        get
+        {
+            var attrs = typeof(SystemEngines).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>();
+            return attrs.FirstOrDefault(a => a.Key == "HousekeeperCommit")?.Value ?? "dev";
+        }
+    }
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(12) };
 
@@ -28,6 +38,36 @@ public static class SystemEngines
     public static string QuarantineRoot =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Housekeeper Quarantine");
 
+    public static bool IsProtectedPath(string? rawPath)
+    {
+        if (string.IsNullOrWhiteSpace(rawPath)) return true;
+        string full;
+        try { full = Path.GetFullPath(rawPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); }
+        catch { return true; }
+
+        if (full.Length <= 3) return true; // Drive root like C:\ or /
+        string[] blocked =
+        [
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+            Environment.GetFolderPath(Environment.SpecialFolder.System),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
+            QuarantineRoot
+        ];
+
+        foreach (var b in blocked)
+        {
+            if (string.IsNullOrWhiteSpace(b)) continue;
+            var norm = Path.GetFullPath(b).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.Equals(full, norm, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
     public static List<JunkItem> ScanSafeJunk()
     {
         var items = new List<JunkItem>();
@@ -38,6 +78,7 @@ public static class SystemEngines
             {
                 try
                 {
+                    if (IsProtectedPath(entry)) continue;
                     var name = Path.GetFileName(entry);
                     if (string.IsNullOrWhiteSpace(name)) continue;
                     long size = MeasurePathBytes(entry, maxDepth: 2);
@@ -50,16 +91,22 @@ public static class SystemEngines
         return items.OrderByDescending(i => i.SizeBytes).ToList();
     }
 
+    /// <summary>
     /// Moves items to ~/Housekeeper Quarantine instead of deleting them permanently.
+    /// Refuses protected system/user roots.
+    /// </summary>
     public static int MoveToQuarantine(IEnumerable<string> paths)
     {
+        var safeList = paths.Where(p => !IsProtectedPath(p)).ToList();
+        if (safeList.Count == 0) return 0;
+
         Directory.CreateDirectory(QuarantineRoot);
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
         var batchDir = Path.Combine(QuarantineRoot, stamp);
         Directory.CreateDirectory(batchDir);
         int moved = 0;
 
-        foreach (var path in paths)
+        foreach (var path in safeList)
         {
             try
             {
@@ -85,7 +132,7 @@ public static class SystemEngines
     public static List<SpaceEntry> BrowseFolder(string folderPath)
     {
         var results = new List<SpaceEntry>();
-        if (!Directory.Exists(folderPath)) return results;
+        if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath)) return results;
 
         foreach (var dir in Directory.EnumerateDirectories(folderPath))
         {
@@ -177,24 +224,47 @@ public static class SystemEngines
         }
     }
 
+    public static bool IsNewerVersion(string candidate, string current)
+    {
+        var a = ParseSemver(candidate);
+        var b = ParseSemver(current);
+        for (int i = 0; i < 3; i++)
+        {
+            if (a[i] > b[i]) return true;
+            if (a[i] < b[i]) return false;
+        }
+        return false;
+    }
+
+    private static int[] ParseSemver(string raw)
+    {
+        var clean = (raw ?? "").Trim().TrimStart('v', 'V').Split('-', '+')[0];
+        var parts = clean.Split('.');
+        int[] nums = [0, 0, 0];
+        for (int i = 0; i < Math.Min(3, parts.Length); i++)
+            _ = int.TryParse(parts[i], out nums[i]);
+        return nums;
+    }
+
     public static async Task<SelfUpdateStatus> CheckSelfUpdateAsync()
     {
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{GitHubRepo}/releases/latest");
-            req.Headers.UserAgent.ParseAdd("Housekeeper-Windows/0.1.0");
+            req.Headers.UserAgent.ParseAdd($"Housekeeper-Windows/{CurrentVersion}");
+            req.Headers.Accept.ParseAdd("application/vnd.github+json");
             using var resp = await Http.SendAsync(req);
             if (!resp.IsSuccessStatusCode)
-                return new SelfUpdateStatus(CurrentVersion, CurrentVersion, false, $"https://github.com/{GitHubRepo}", "You are on the latest build.");
+                return new SelfUpdateStatus(CurrentVersion, CurrentVersion, false, $"https://github.com/{GitHubRepo}/releases/latest", $"Housekeeper v{CurrentVersion} is up to date.");
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
-            var tag = (doc.RootElement.GetProperty("tag_name").GetString() ?? CurrentVersion).TrimStart('v');
-            var url = doc.RootElement.GetProperty("html_url").GetString() ?? $"https://github.com/{GitHubRepo}/releases";
-            bool newer = string.Compare(tag, CurrentVersion, StringComparison.OrdinalIgnoreCase) > 0;
-            return new SelfUpdateStatus(CurrentVersion, tag, newer, url, newer ? $"Update v{tag} is available." : $"Housekeeper v{CurrentVersion} is up to date.");
+            var tag = (doc.RootElement.GetProperty("tag_name").GetString() ?? CurrentVersion).Trim().TrimStart('v', 'V');
+            var url = doc.RootElement.GetProperty("html_url").GetString() ?? $"https://github.com/{GitHubRepo}/releases/latest";
+            bool newer = IsNewerVersion(tag, CurrentVersion);
+            return new SelfUpdateStatus(CurrentVersion, tag, newer, url, newer ? $"A new update (v{tag}) is ready to download." : $"Housekeeper v{CurrentVersion} is up to date.");
         }
         catch
         {
-            return new SelfUpdateStatus(CurrentVersion, CurrentVersion, false, $"https://github.com/{GitHubRepo}", "Could not check GitHub right now.");
+            return new SelfUpdateStatus(CurrentVersion, CurrentVersion, false, $"https://github.com/{GitHubRepo}/releases/latest", $"Could not check GitHub right now (v{CurrentVersion}).");
         }
     }
 }
