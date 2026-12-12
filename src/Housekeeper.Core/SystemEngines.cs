@@ -358,20 +358,15 @@ public static class SystemEngines
 
             if (!string.IsNullOrWhiteSpace(check.ChecksumsUrl))
             {
-                try
-                {
-                    var sums = await dlHttp.GetStringAsync(check.ChecksumsUrl).ConfigureAwait(false);
-                    var expected = ParseExpectedSha256(sums, check.AssetName);
-                    if (expected is not null)
-                    {
-                        using var sha = SHA256.Create();
-                        await using var s = File.OpenRead(zipPath);
-                        var actual = Convert.ToHexString(sha.ComputeHash(s)).ToLowerInvariant();
-                        if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
-                            return new SelfUpdateInstallResult(false, false, "Update failed SHA-256 verification and was discarded.", check.Url);
-                    }
-                }
-                catch { }
+                var sums = await dlHttp.GetStringAsync(check.ChecksumsUrl).ConfigureAwait(false);
+                var expected = ParseExpectedSha256(sums, check.AssetName);
+                if (expected is null)
+                    return new SelfUpdateInstallResult(false, false, "Could not verify SHA-256 checksum from release; update aborted safely.", check.Url);
+                using var sha = SHA256.Create();
+                await using var s = File.OpenRead(zipPath);
+                var actual = Convert.ToHexString(sha.ComputeHash(s)).ToLowerInvariant();
+                if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+                    return new SelfUpdateInstallResult(false, false, "Update failed SHA-256 verification and was discarded.", check.Url);
             }
 
             ZipFile.ExtractToDirectory(zipPath, extractDir, overwriteFiles: true);
