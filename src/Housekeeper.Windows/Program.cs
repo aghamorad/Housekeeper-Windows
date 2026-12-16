@@ -189,9 +189,11 @@ internal static class Program
 
         object result = req.Path switch
         {
+            "/api/review" => ReviewPc(),
+            "/api/ask" => await AskAsync(req.Body).ConfigureAwait(false),
             "/api/info" => new
             {
-                machine = Environment.MachineName,
+                model = Suggested, machine = Environment.MachineName,
                 os = RuntimeInformation.OSDescription,
                 arch = RuntimeInformation.OSArchitecture.ToString(),
                 version = SystemEngines.CurrentVersion,
@@ -216,6 +218,51 @@ internal static class Program
         };
 
         return JsonResp(200, result);
+    }
+
+    private static readonly HttpClient Local = new(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
+    {
+        BaseAddress = new Uri("http://127.0.0.1:11434/api/"), Timeout = TimeSpan.FromMinutes(15)
+    };
+
+    private static string Suggested => new Microsoft.VisualBasic.Devices.ComputerInfo().TotalPhysicalMemory >= 15UL << 30
+        ? "qwen2.5:3b" : "qwen2.5:1.5b";
+
+    private static object ReviewPc()
+    {
+        var disk = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
+        var items = SystemEngines.ScanSafeJunk();
+        var free = disk.AvailableFreeSpace;
+        var total = disk.TotalSize;
+        var summary = $"System drive: {free / 1073741824.0:F1} GiB free of {total / 1073741824.0:F1} GiB. " +
+            (free < total / 10 ? "Under 10% remains. Start with Space Lens. " : "") +
+            $"Clean Up found {items.Count} candidates ({items.Sum(x => x.SizeBytes) / 1048576.0:F1} MiB). " +
+            "Review them in Clean Up before quarantining anything. Permissions and startup apps were not checked.";
+        return new { summary };
+    }
+
+    private static async Task<object> AskAsync(byte[] body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        var root = doc.RootElement;
+        bool pull = root.TryGetProperty("download", out var flag) && flag.ValueKind == JsonValueKind.True;
+        string question = root.TryGetProperty("question", out var q) ? q.GetString()?.Trim() ?? "" : "";
+        if (!pull && question.Length is 0 or > 1500) return new { error = "Enter a question of up to 1,500 characters." };
+        try
+        {
+            object request = pull ? new { model = Suggested, stream = false } : new {
+                model = Suggested, stream = false, prompt = question,
+                system = "You are Housekeeper on Windows. Answer directly in plain language with one reversible next step. Only the supplied scan is evidence. Never claim to inspect permissions or change files. Never recommend deleting system files or disabling protection. " + JsonSerializer.Serialize(ReviewPc()),
+                options = new { temperature = 0.2, num_predict = 320 }
+            };
+            using var response = await Local.PostAsync(pull ? "pull" : "generate",
+                new StringContent(JsonSerializer.Serialize(request), Encoding.UTF8, "application/json")).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) return new { error = pull ? "Download failed. Check disk space and connection." : "Check that the recommended model is installed in Ollama." };
+            using var result = JsonDocument.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+            return new { answer = pull ? (result.RootElement.GetProperty("status").GetString() == "success" ? "Model ready." : "Download incomplete.") : result.RootElement.GetProperty("response").GetString() };
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException)
+        { return new { error = "Could not complete the request. Check that Ollama is running on this PC." }; }
     }
 
     private static async Task<object> HandleWarpAsync(byte[] body)

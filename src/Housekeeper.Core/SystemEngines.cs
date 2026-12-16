@@ -25,7 +25,7 @@ public record SelfUpdateInstallResult(bool Ok, bool Restarting, string Message, 
 
 public static class SystemEngines
 {
-    public const string CurrentVersion = "0.2.1";
+    public const string CurrentVersion = "0.2.2";
     public const string GitHubRepo = "aghamorad/Housekeeper-Windows";
 
     public static string SourceCommit

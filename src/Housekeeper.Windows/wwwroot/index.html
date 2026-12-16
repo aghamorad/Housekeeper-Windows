@@ -343,6 +343,17 @@
             <button class="tile" onclick="go('space')"><b>Space Lens</b><span>Browse real folder &amp; file sizes</span></button>
           </div>
 
+          <div class="panel" id="pcReview">
+            <strong>Talk to Housekeeper</strong>
+            <p class="sub" id="reviewText" role="status">Check storage and temporary files without a model. Nothing will be moved.</p>
+            <button class="pill-btn" onclick="reviewPC('review')">Check my PC</button>
+            <details><summary>Optional local questions</summary>
+              <p class="sub">Requires Ollama running on this PC. Each question includes a fresh storage summary without filenames.</p>
+              <button class="pill-btn" id="pullModel" onclick="reviewPC('download')">Download model</button>
+              <input id="pcQuestion" maxlength="1500" aria-label="Question" placeholder="What should I review first?">
+              <button class="pill-btn" onclick="reviewPC('ask')">Ask</button>
+            </details>
+          </div>
           <div id="tour-safety" class="panel">
             <strong>Zero-Risk Quarantine Safety Net</strong>
             <p class="sub">Any temporary clutter you clean goes into <code id="quarantinePath">Housekeeper Quarantine</code> inside your user folder so you can restore anything with one click.</p>
@@ -541,6 +552,19 @@ async function api(path, body) {
   return r.json();
 }
 
+async function reviewPC(mode) {
+  const output = document.getElementById('reviewText');
+  if (IS_DEMO) { output.textContent = 'Live checks require the Windows app.'; return; }
+  const buttons = document.querySelectorAll('#pcReview button');
+  buttons.forEach(b => b.disabled = true);
+  output.textContent = mode === 'download' ? 'Downloading through Ollama…' : 'Checking…';
+  try {
+    const r = mode === 'review' ? await api('/api/review') :
+      await api('/api/ask', {download: mode === 'download', question: document.getElementById('pcQuestion').value});
+    output.textContent = r.summary || r.answer || r.error || 'No answer available.';
+  } catch { output.textContent = 'Check failed. Try again.'; }
+  finally { buttons.forEach(b => b.disabled = false); }
+}
 function go(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
@@ -592,6 +616,7 @@ async function init() {
   applyTheme(theme);
   applyZoom(zoom);
   const info = await api('/api/info');
+  if (info.model) document.getElementById('pullModel').textContent = 'Download ' + info.model;
   homePath = info.home || '';
   document.getElementById('verLabel').textContent = 'v' + (info.version || '0.2.0');
   document.getElementById('sysLine').textContent = `${info.machine} · ${info.os} · ${info.arch}`;
