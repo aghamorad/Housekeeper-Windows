@@ -324,6 +324,14 @@ public static class SystemEngines
         }
     }
 
+    public static bool IsAllowedUpdateUrl(string? rawUrl)
+    {
+        if (!Uri.TryCreate(rawUrl, UriKind.Absolute, out var uri)) return false;
+        if (!string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)) return false;
+        var host = uri.Host.ToLowerInvariant();
+        return host is "github.com" or "objects.githubusercontent.com" or "release-assets.githubusercontent.com";
+    }
+
     public static async Task<SelfUpdateInstallResult> DownloadAndStageSelfUpdateAsync(string? currentExePath, int currentPid)
     {
         var check = await CheckSelfUpdateAsync().ConfigureAwait(false);
@@ -332,6 +340,12 @@ public static class SystemEngines
 
         if (string.IsNullOrWhiteSpace(check.DownloadUrl) || string.IsNullOrWhiteSpace(check.AssetName))
             return new SelfUpdateInstallResult(false, false, "No Windows package was attached to this release.", check.Url);
+
+        if (!IsAllowedUpdateUrl(check.DownloadUrl))
+            return new SelfUpdateInstallResult(false, false, "Update download link is not from an official GitHub HTTPS host; update aborted.", check.Url);
+
+        if (string.IsNullOrWhiteSpace(check.ChecksumsUrl) || !IsAllowedUpdateUrl(check.ChecksumsUrl))
+            return new SelfUpdateInstallResult(false, false, "This release is missing SHA256SUMS.txt; refusing to install an unverified update.", check.Url);
 
         if (string.IsNullOrWhiteSpace(currentExePath) || !File.Exists(currentExePath) ||
             !currentExePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
@@ -356,14 +370,13 @@ public static class SystemEngines
                 await net.CopyToAsync(fs).ConfigureAwait(false);
             }
 
-            if (!string.IsNullOrWhiteSpace(check.ChecksumsUrl))
+            var sums = await dlHttp.GetStringAsync(check.ChecksumsUrl).ConfigureAwait(false);
+            var expected = ParseExpectedSha256(sums, check.AssetName);
+            if (expected is null)
+                return new SelfUpdateInstallResult(false, false, "Could not verify SHA-256 checksum from release; update aborted safely.", check.Url);
+            using (var sha = SHA256.Create())
+            await using (var s = File.OpenRead(zipPath))
             {
-                var sums = await dlHttp.GetStringAsync(check.ChecksumsUrl).ConfigureAwait(false);
-                var expected = ParseExpectedSha256(sums, check.AssetName);
-                if (expected is null)
-                    return new SelfUpdateInstallResult(false, false, "Could not verify SHA-256 checksum from release; update aborted safely.", check.Url);
-                using var sha = SHA256.Create();
-                await using var s = File.OpenRead(zipPath);
                 var actual = Convert.ToHexString(sha.ComputeHash(s)).ToLowerInvariant();
                 if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
                     return new SelfUpdateInstallResult(false, false, "Update failed SHA-256 verification and was discarded.", check.Url);
