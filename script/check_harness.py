@@ -49,6 +49,12 @@ notes = sorted((ROOT / "docs/failures").glob("*.md")) if (ROOT / "docs/failures"
 if not notes: fail("Missing docs/failures/*.md")
 else: ok(f"Failure memory present ({len(notes)} notes)")
 
+sys_eng = read("src/Housekeeper.Core/SystemEngines.cs")
+if "IsAllowedUpdateUrl" in sys_eng and "missing SHA256SUMS.txt" in sys_eng:
+    ok("Self-updater enforces fail-closed SHA256SUMS.txt & GitHub HTTPS check")
+else:
+    fail("SystemEngines.cs must strictly require SHA256SUMS.txt and validate GitHub HTTPS hosts")
+
 for c in CHECKS: print(c)
 for e in ERRORS: print(e, file=sys.stderr)
 print(f"\nHarness Check Summary: {len(CHECKS)} passed, {len(ERRORS)} failed")
