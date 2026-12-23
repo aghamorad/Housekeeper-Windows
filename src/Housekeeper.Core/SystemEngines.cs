@@ -306,7 +306,10 @@ public static class SystemEngines
             req.Headers.Accept.ParseAdd("application/vnd.github+json");
             using var resp = await Http.SendAsync(req);
             if (!resp.IsSuccessStatusCode)
-                return new SelfUpdateStatus(CurrentVersion, CurrentVersion, false, $"https://github.com/{GitHubRepo}/releases/latest", $"Housekeeper v{CurrentVersion} is up to date.");
+            {
+                var fb = await CheckSelfUpdateViaRedirectAsync().ConfigureAwait(false);
+                return fb ?? new SelfUpdateStatus(CurrentVersion, CurrentVersion, false, $"https://github.com/{GitHubRepo}/releases/latest", $"Housekeeper v{CurrentVersion} is up to date.");
+            }
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
             var root = doc.RootElement;
             var tag = (root.GetProperty("tag_name").GetString() ?? CurrentVersion).Trim().TrimStart('v', 'V');
@@ -320,8 +323,46 @@ public static class SystemEngines
         }
         catch
         {
-            return new SelfUpdateStatus(CurrentVersion, CurrentVersion, false, $"https://github.com/{GitHubRepo}/releases/latest", $"Could not check GitHub right now (v{CurrentVersion}).");
+            var fb = await CheckSelfUpdateViaRedirectAsync().ConfigureAwait(false);
+            return fb ?? new SelfUpdateStatus(CurrentVersion, CurrentVersion, false, $"https://github.com/{GitHubRepo}/releases/latest", $"Could not check GitHub right now (v{CurrentVersion}).");
         }
+    }
+
+    private static async Task<SelfUpdateStatus?> CheckSelfUpdateViaRedirectAsync()
+    {
+        try
+        {
+            var latestPage = $"https://github.com/{GitHubRepo}/releases/latest";
+            using var head = new HttpRequestMessage(HttpMethod.Head, latestPage);
+            head.Headers.UserAgent.ParseAdd($"Housekeeper-Windows/{CurrentVersion}");
+            using var resp = await Http.SendAsync(head).ConfigureAwait(false);
+            var finalUrl = resp.RequestMessage?.RequestUri?.ToString() ?? "";
+            var marker = "/releases/tag/";
+            var idx = finalUrl.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0) return null;
+            var rawTag = finalUrl[(idx + marker.Length)..].Split('?')[0].Trim('/');
+            var tag = rawTag.TrimStart('v', 'V');
+            if (string.IsNullOrEmpty(tag)) return null;
+            if (!IsNewerVersion(tag, CurrentVersion))
+                return new SelfUpdateStatus(CurrentVersion, CurrentVersion, false, finalUrl, $"Housekeeper v{CurrentVersion} is up to date.");
+
+            var sumsUrl = $"https://github.com/{GitHubRepo}/releases/download/{rawTag}/SHA256SUMS.txt";
+            var sumsText = await Http.GetStringAsync(sumsUrl).ConfigureAwait(false);
+            string preferred = RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "Windows-arm64.zip" : "Windows-x64.zip";
+            string? picked = null;
+            foreach (var raw in sumsText.Split('\n'))
+            {
+                var parts = raw.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length < 2) continue;
+                var fname = parts[^1].TrimStart('*');
+                if (fname.EndsWith(preferred, StringComparison.OrdinalIgnoreCase)) { picked = fname; break; }
+                if (picked == null && fname.EndsWith("Windows-x64.zip", StringComparison.OrdinalIgnoreCase)) picked = fname;
+            }
+            if (picked == null) return null;
+            var dlUrl = $"https://github.com/{GitHubRepo}/releases/download/{rawTag}/{picked}";
+            return new SelfUpdateStatus(CurrentVersion, tag, true, finalUrl, $"A new update (v{tag}) is ready to install.", picked, dlUrl, sumsUrl);
+        }
+        catch { return null; }
     }
 
     public static bool IsAllowedUpdateUrl(string? rawUrl)
