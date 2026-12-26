@@ -244,6 +244,7 @@
   }
   .tour-bubble {
     position: fixed; width: 344px; max-width: calc(100vw - 28px);
+    max-height: calc(100dvh - 28px); overflow-y: auto; overscroll-behavior: contain;
     border-radius: 22px; background: var(--bubble-bg);
     border: 1.5px solid var(--accent-border);
     box-shadow: 0 24px 56px rgba(0, 0, 0, 0.50);
@@ -258,7 +259,7 @@
   .tour-step-tag { font-size: 0.74rem; font-weight: 700; color: var(--accent-hi); font-variant-numeric: tabular-nums; }
   .tour-title { font-size: 1.02rem; font-weight: 750; color: var(--ink); }
   .tour-text { font-size: 0.87rem; color: var(--ink-muted); line-height: 1.48; }
-  .tour-footer { display: flex; align-items: center; gap: 8px; }
+  .tour-footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex-shrink: 0; position: sticky; bottom: -18px; padding: 6px 0; background: var(--bubble-bg); }
   .tour-dots { display: flex; gap: 5px; margin-right: auto; }
   .tour-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--hairline); }
   .tour-dot.active { width: 18px; background: var(--accent-hi); }
@@ -315,7 +316,7 @@
     <header class="stage-header">
       <div>
         <div class="stage-title" id="headerTitle">Dashboard</div>
-        <div class="stage-sub" id="sysLine">Loading PC details…</div>
+        <div class="stage-sub" id="sysLine" role="status">Loading PC details…</div>
       </div>
       <div class="header-actions">
         <button class="pill-btn tour-pill" onclick="startTour(0)">
@@ -337,7 +338,7 @@
       <div class="wrap">
         <section id="home" class="screen active">
           <h1>Welcome to Housekeeper</h1>
-          <p class="sub">Everything here is safe to click. Cleaning always moves files into your personal Quarantine folder rather than deleting them permanently.</p>
+          <p class="sub">Review each action before making changes. Cleaning always moves files into your personal Quarantine folder rather than deleting them permanently.</p>
 
           <div id="tour-tiles" class="grid4">
             <button class="tile" onclick="go('vpn')"><b>Clean VPN</b><span>AmneziaWG WARP &amp; Clean Cloudflare IPs</span></button>
@@ -387,9 +388,9 @@
           <div class="panel">
             <strong>2. Cloudflare API Token &amp; Clean IP Scanner</strong>
             <div class="row">
-              <input class="text-input" id="cfToken" type="password" placeholder="Paste Cloudflare API Token (optional)" style="flex:1;min-width:220px" />
+              <input class="text-input" id="cfToken" type="password" autocomplete="off" spellcheck="false" placeholder="Paste Cloudflare API Token (optional)" style="flex:1;min-width:220px" />
               <button class="pill-btn" onclick="verifyCf()">Verify Token</button>
-              <button class="pill-btn primary" onclick="scanIps()">Scan Clean IPs (VPN Off)</button>
+              <button class="pill-btn primary" onclick="scanIps()">Test TCP reachability</button>
             </div>
             <div id="cfStatus" class="status-msg"></div>
             <div id="ipList"></div>
@@ -540,7 +541,7 @@ const TAB_TITLES = {
 const TOUR_STEPS = [
   { target: '#tour-nav', title: '1. Every tool lives in this sidebar', text: 'Jump between Cloudflare Clean VPN, Safe Quarantine Clean Up, Space Lens, Speed Test, and Iranian DNS presets in one click.' },
   { target: '#tour-tiles', title: '2. Quick-launch tiles', text: 'Not sure where to start? Pick any of these four cards to generate an AmneziaWG WARP VPN config, clean temp clutter, or test your connection.' },
-  { target: '#tour-safety', title: '3. Nothing is ever permanently deleted', text: 'Housekeeper always moves clutter into your personal Quarantine folder first, so you can open it and restore anything anytime.' },
+  { target: '#tour-safety', title: '3. Nothing is ever permanently deleted', text: 'Housekeeper moves only reviewed eligible files to your personal Quarantine folder. Consult the recovery receipt to move them back.' },
   { target: '#tour-zoom', title: '4. Comfortable text size & themes', text: 'Tap A+ or A- (or press Ctrl+ / Ctrl-) to make text larger, toggle Dark or Light mode, and click Guide anytime to replay this walkthrough.' }
 ];
 
@@ -551,6 +552,10 @@ let cleanBusy = false;
 let homePath = '';
 let currentSpacePath = '';
 let updateTicket = null;
+let currentSpaceParent = null;
+let spaceRun = 0;
+let speedBusy = false, warpBusy = false, cfVerifyBusy = false, cfScanBusy = false;
+let guidePreviousFocus = null;
 let tourIndex = -1;
 
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
@@ -579,6 +584,7 @@ async function reviewPC(mode) {
   finally { buttons.forEach(b => b.disabled = false); }
 }
 function go(id) {
+  if (!Object.hasOwn(TAB_TITLES, id)) id = 'home';
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
   document.getElementById('headerTitle').textContent = TAB_TITLES[id] || 'Housekeeper';
@@ -629,7 +635,14 @@ async function openUpdateLink() {
 async function init() {
   applyTheme(theme);
   applyZoom(zoom);
-  const info = await api('/api/info');
+  let info;
+  try {
+    info = await api('/api/info');
+    if (!info || info.error || typeof info.home !== 'string' || typeof info.machine !== 'string') throw new Error('Invalid PC details');
+  } catch {
+    document.getElementById('sysLine').textContent = 'Could not load PC details. Restart Housekeeper or try again.';
+    return;
+  }
   if (info.model) document.getElementById('pullModel').textContent = 'Download ' + info.model;
   homePath = info.home || '';
   document.getElementById('verLabel').textContent = 'v' + (info.version || '0.2.0');
@@ -644,7 +657,7 @@ async function init() {
     `<div class="list-row"><div><strong>${esc(d.name)}</strong><div class="sub">${esc(d.description)}</div></div><code class="tabular">${esc((d.primary + ' ' + d.secondary).trim() || 'DHCP')}</code></div>`
   ).join('');
 
-  if (launchTab && TAB_TITLES[launchTab]) go(launchTab);
+  if (launchTab && Object.hasOwn(TAB_TITLES, launchTab)) go(launchTab);
 
   if (launch.get('tour') === '1' || params.get('tour') === '1' || (!IS_DEMO && !localStorage.getItem('hk.tourDone.v1'))) {
     const startIdx = parseInt(params.get('step') || '0', 10) || 0;
@@ -656,34 +669,75 @@ async function init() {
 }
 
 async function genWarp() {
-  document.getElementById('warpStatus').textContent = 'Generating Curve25519 keys & registering with Cloudflare WARP…';
-  const res = await api('/api/warp', { endpoint: document.getElementById('warpEp').value, heavyJunk: document.getElementById('warpHeavy').checked });
-  document.getElementById('warpStatus').textContent = res.message || res.error || '';
-  if (res.confText) {
-    const pre = document.getElementById('warpOut');
-    pre.textContent = res.confText;
-    pre.style.display = 'block';
-    document.getElementById('warpActions').style.display = 'flex';
-  }
+  if (warpBusy) return;
+  warpBusy = true;
+  const btn = document.querySelector('button[onclick="genWarp()"]');
+  const status = document.getElementById('warpStatus');
+  const pre = document.getElementById('warpOut');
+  const actions = document.getElementById('warpActions');
+  btn.disabled = true;
+  // Never leave previous credentials actionable after a failed regeneration.
+  pre.textContent = ''; pre.style.display = 'none'; actions.style.display = 'none';
+  status.textContent = 'Generating a new WARP configuration…';
+  try {
+    const res = await api('/api/warp', { endpoint: document.getElementById('warpEp').value, heavyJunk: document.getElementById('warpHeavy').checked });
+    status.textContent = res.message || res.error || 'No configuration returned.';
+    if (!res.error && typeof res.confText === 'string' && res.confText.trim()) {
+      pre.textContent = res.confText; pre.style.display = 'block'; actions.style.display = 'flex';
+    }
+  } catch { status.textContent = 'Could not generate the configuration. Try again.'; }
+  finally { btn.disabled = false; warpBusy = false; }
 }
-function copyPre(id) { navigator.clipboard.writeText(document.getElementById(id).textContent); document.getElementById('warpStatus').textContent = 'Copied to clipboard.'; }
+async function copyPre(id) {
+  const text = document.getElementById(id).textContent;
+  if (!text || warpBusy) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    document.getElementById('warpStatus').textContent = 'Copied to clipboard.';
+  } catch { document.getElementById('warpStatus').textContent = 'Could not copy. Select the configuration and copy manually.'; }
+}
 function downloadWarp() {
+  const text = document.getElementById('warpOut').textContent;
+  if (!text || warpBusy) return;
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([document.getElementById('warpOut').textContent], { type: 'text/plain' }));
-  a.download = 'housekeeper-amnezia-warp.conf';
-  a.click();
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  a.href = url; a.download = 'housekeeper-amnezia-warp.conf'; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 async function verifyCf() {
-  const res = await api('/api/cf/verify', { token: document.getElementById('cfToken').value });
-  document.getElementById('cfStatus').textContent = res.error ? res.error : `Connected: ${res.accountName} (${res.subdomain || 'no subdomain'}). Workers: ${(res.workers || []).join(', ') || 'none'}`;
+  if (cfVerifyBusy || cfScanBusy) return;
+  cfVerifyBusy = true;
+  const button = document.querySelector('button[onclick="verifyCf()"]');
+  const input = document.getElementById('cfToken');
+  const status = document.getElementById('cfStatus');
+  const token = input.value;
+  button.disabled = true;
+  status.textContent = 'Verifying token…';
+  try {
+    const res = await api('/api/cf/verify', { token });
+    if (input.value !== token) { status.textContent = 'Token changed. Verify the current token.'; return; }
+    status.textContent = res.error ? res.error : (res.accountName ? `Connected: ${res.accountName} (${res.subdomain || 'no subdomain'}). Workers: ${(res.workers || []).join(', ') || 'none'}` : 'Could not verify token.');
+  } catch { status.textContent = 'Could not verify the token. Try again.'; }
+  finally { button.disabled = false; cfVerifyBusy = false; }
 }
 async function scanIps() {
-  document.getElementById('cfStatus').textContent = 'Scanning 24 Cloudflare IPv4 addresses…';
-  const list = await api('/api/cf/scan', {});
-  document.getElementById('cfStatus').textContent = `Found ${list.length} clean IPs.`;
-  document.getElementById('ipList').innerHTML = list.map(i =>
-    `<div class="list-row"><code>${esc(i.ip)}</code><span class="tabular"><strong>${esc(i.latencyMs)} ms</strong> · ${esc(i.quality)}</span></div>`
-  ).join('');
+  if (cfScanBusy || cfVerifyBusy) return;
+  cfScanBusy = true;
+  const button = document.querySelector('button[onclick="scanIps()"]');
+  const status = document.getElementById('cfStatus');
+  const results = document.getElementById('ipList');
+  button.disabled = true;
+  results.textContent = '';
+  status.textContent = 'Testing TCP reachability for 24 Cloudflare IPv4 addresses…';
+  try {
+    const list = await api('/api/cf/scan', {});
+    if (!Array.isArray(list)) throw new Error('Invalid result');
+    status.textContent = `${list.length} addresses responded. TCP reachability is not a verified VPN route.`;
+    results.innerHTML = list.map(i =>
+      `<div class="list-row"><code>${esc(i.ip)}</code><span class="tabular"><strong>${esc(i.latencyMs)} ms</strong> · ${esc(i.quality)}</span></div>`
+    ).join('');
+  } catch { status.textContent = 'Could not complete the reachability test. Try again.'; }
+  finally { button.disabled = false; cfScanBusy = false; }
 }
 function selectedJunk() {
   return Array.from(document.querySelectorAll('#cleanList input:checked'), node => node.value);
@@ -731,31 +785,62 @@ async function openQuarantine() {
   } catch { status.textContent = 'Could not open Quarantine.'; go('clean'); }
 }
 
+function normalizeSpacePath(path) {
+  return String(path || '').replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase();
+}
+function insideHome(path) {
+  const p = normalizeSpacePath(path), home = normalizeSpacePath(homePath);
+  return !!home && (p === home || p.startsWith(home + '/'));
+}
 async function loadSpace(targetPath) {
   const p = targetPath || homePath;
-  currentSpacePath = p;
-  document.getElementById('spacePathLabel').textContent = p;
-  document.getElementById('spaceUpBtn').style.display = (p && homePath && p !== homePath) ? 'inline-flex' : 'none';
-  const list = await api('/api/space?path=' + encodeURIComponent(p));
-  document.getElementById('spaceList').innerHTML = list.slice(0, 40).map(i =>
-    `<div class="list-row">
-      ${i.isDirectory
-        ? `<button class="pill-btn" style="padding:4px 10px;min-height:30px" onclick="loadSpace(${jsStr(i.path)})">Folder: ${esc(i.name)}</button>`
-        : `<span>${esc(i.name)}</span>`}
-      <strong class="tabular">${fmt(i.sizeBytes)}</strong>
-    </div>`
-  ).join('');
+  const listEl = document.getElementById('spaceList');
+  const label = document.getElementById('spacePathLabel');
+  if (!insideHome(p)) { listEl.textContent = 'Could not open a folder outside your home directory.'; return; }
+  const id = ++spaceRun;
+  label.textContent = 'Opening ' + p + '…';
+  try {
+    const data = await api('/api/space?path=' + encodeURIComponent(p));
+    if (id !== spaceRun) return;
+    const list = data?.entries;
+    if (data?.ok !== true || !Array.isArray(list) || !insideHome(data.path)) throw new Error('Invalid folder results');
+    currentSpacePath = data.path;
+    currentSpaceParent = data.parentPath && insideHome(data.parentPath) ? data.parentPath : null;
+    label.textContent = data.path;
+    document.getElementById('spaceUpBtn').style.display = currentSpaceParent ? 'inline-flex' : 'none';
+    const rows = list.map(i =>
+      `<div class="list-row">
+        ${i.isDirectory && insideHome(i.path)
+          ? `<button class="pill-btn" style="padding:4px 10px;min-height:44px" onclick="loadSpace(${jsStr(i.path)})">Folder: ${esc(i.name)}</button>`
+          : `<span>${esc(i.name)}</span>`}
+        <strong class="tabular" title="${i.isEstimate ? 'Estimated size, limited scan' : 'File size'}">${i.isEstimate ? '≈ ' : ''}${fmt(i.sizeBytes)}</strong>
+      </div>`).join('');
+    listEl.innerHTML = (data?.message ? `<p class="sub">${esc(data.message)}</p>` : '') +
+      (rows || '<p class="sub">No visible items in this folder.</p>');
+  } catch {
+    if (id !== spaceRun) return;
+    label.textContent = 'Could not open ' + p;
+    listEl.textContent = 'Could not load this folder. Go up or scan the home folder again.';
+  }
 }
 function spaceGoUp() {
-  if (!currentSpacePath) return;
-  const idx = Math.max(currentSpacePath.lastIndexOf('\\'), currentSpacePath.lastIndexOf('/'));
-  if (idx > 2) loadSpace(currentSpacePath.slice(0, idx));
+  if (!insideHome(currentSpacePath) || normalizeSpacePath(currentSpacePath) === normalizeSpacePath(homePath)) return;
+  if (currentSpaceParent && insideHome(currentSpaceParent)) loadSpace(currentSpaceParent);
 }
-
 async function runSpeed() {
-  document.getElementById('speedOut').textContent = 'Testing Cloudflare Edge speed…';
-  const r = await api('/api/speed', {});
-  document.getElementById('speedOut').innerHTML = `<strong>${esc(r.verdict)}</strong><div class="sub tabular" style="margin-top:4px">Download: <strong>${esc(r.downloadMbps)} Mbps</strong> · Upload: <strong>${esc(r.uploadMbps)} Mbps</strong> · Ping: <strong>${esc(r.pingMs)} ms</strong> (Jitter ${esc(r.jitterMs)} ms)</div>`;
+  if (speedBusy) return;
+  speedBusy = true;
+  const btn = document.querySelector('button[onclick="runSpeed()"]');
+  const output = document.getElementById('speedOut');
+  btn.disabled = true; output.textContent = 'Testing connection speed…';
+  try {
+    const r = await api('/api/speed', {});
+    if (r.error || ![r.downloadMbps,r.uploadMbps,r.pingMs,r.jitterMs].every(Number.isFinite)) {
+      output.textContent = r.error || 'Test incomplete. Try again.'; return;
+    }
+    output.innerHTML = `<strong>${esc(r.verdict)}</strong><div class="sub tabular" style="margin-top:4px">Download: <strong>${esc(r.downloadMbps)} Mbps</strong> · Upload: <strong>${esc(r.uploadMbps)} Mbps</strong> · Ping: <strong>${esc(r.pingMs)} ms</strong> (Jitter ${esc(r.jitterMs)} ms)</div>`;
+  } catch { output.textContent = 'Speed test failed. Try again.'; }
+  finally { btn.disabled = false; speedBusy = false; }
 }
 
 async function checkUpdate(silent) {
@@ -776,10 +861,13 @@ async function checkUpdate(silent) {
 
 // --- Interactive Spotlight Tour ---
 function startTour(index = 0) {
+  guidePreviousFocus = document.activeElement;
   go('home');
+  document.querySelector('.shell').inert = true;
   tourIndex = Math.max(0, Math.min(TOUR_STEPS.length - 1, index));
   document.getElementById('tourLayer').classList.add('open');
   positionTour();
+  document.getElementById('tourNextBtn').focus({preventScroll:true});
 }
 function stepTour(d) {
   const next = tourIndex + d;
@@ -791,6 +879,8 @@ function stepTour(d) {
 function endTour(markDone) {
   tourIndex = -1;
   document.getElementById('tourLayer').classList.remove('open');
+  document.querySelector('.shell').inert = false;
+  if (guidePreviousFocus?.isConnected) guidePreviousFocus.focus({preventScroll:true});
   if (markDone) localStorage.setItem('hk.tourDone.v1', '1');
 }
 function positionTour() {
@@ -800,7 +890,7 @@ function positionTour() {
   if (!el) return;
   const r = el.getBoundingClientRect();
   const pad = 8;
-  const rx = Math.max(6, r.left - pad), ry = Math.max(6, r.top - pad);
+  const rx = Math.min(window.innerWidth - 12, Math.max(6, r.left - pad)), ry = Math.min(window.innerHeight - 12, Math.max(6, r.top - pad));
   const rw = Math.min(window.innerWidth - rx - 6, r.width + pad * 2);
   const rh = Math.min(window.innerHeight - ry - 6, r.height + pad * 2);
 
@@ -831,7 +921,10 @@ function positionTour() {
     bx = Math.max(18, Math.min(vw - bw - 18, rx)); by = Math.max(18, ry - bh - gap);
     ax1 = bx + bw * 0.5; ay1 = by + bh + 4; ax2 = rx + rw * 0.5; ay2 = ry - 6; cx = ax1 - 22; cy = (ay1 + ay2) / 2;
   }
+  bx = Math.max(14, Math.min(vw - bw - 14, bx));
+  by = Math.max(14, Math.min(vh - bh - 14, by));
   bubble.style.left = bx + 'px'; bubble.style.top = by + 'px';
+  bubble.scrollTop = 0;
   document.getElementById('tourArrowPath').setAttribute('d', `M ${ax1} ${ay1} Q ${cx} ${cy} ${ax2} ${ay2}`);
 }
 
@@ -839,8 +932,16 @@ window.addEventListener('resize', () => { if (tourIndex >= 0) positionTour(); })
 window.addEventListener('keydown', e => {
   if (tourIndex >= 0) {
     if (e.key === 'Escape') { e.preventDefault(); endTour(true); }
-    else if (e.key === 'ArrowRight' || e.key === 'Enter') { e.preventDefault(); stepTour(1); }
+    else if (e.key === 'ArrowRight' || (e.key === 'Enter' && document.activeElement?.tagName !== 'BUTTON')) { e.preventDefault(); stepTour(1); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); stepTour(-1); }
+    else if (e.key === 'Tab') {
+      const buttons = [...document.querySelectorAll('#tourLayer button')].filter(b => b.offsetWidth > 0 && !b.disabled);
+      if (buttons.length) {
+        const first=buttons[0], last=buttons[buttons.length-1];
+        if (e.shiftKey && document.activeElement===first) { e.preventDefault(); last.focus(); }
+        if (!e.shiftKey && document.activeElement===last) { e.preventDefault(); first.focus(); }
+      }
+    }
     return;
   }
   if (e.ctrlKey && (e.key === '=' || e.key === '+')) { e.preventDefault(); adjustZoom(0.08); }
@@ -854,7 +955,7 @@ function demoApi(path) {
   return [];
 }
 
-init();
+init().catch(() => { document.getElementById('sysLine').textContent = 'Could not start Housekeeper. Restart the app.'; });
 </script>
 </body>
 </html>
