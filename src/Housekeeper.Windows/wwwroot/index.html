@@ -521,7 +521,15 @@
 
 <script>
 const params = new URLSearchParams(location.search);
-const TOKEN = params.get('token') || '';
+const launch = new URLSearchParams(location.hash.slice(1));
+const launchTab = launch.get('tab') || (location.hash.startsWith('#token=') ? '' : location.hash.slice(1));
+// The credential arrives in a fragment (never in HTTP requests or referrers).
+// Keep it in this tab only, so Reload still works after removing the launch URL.
+const TOKEN = launch.get('token') || sessionStorage.getItem('hk.session') || '';
+if (launch.has('token')) {
+  sessionStorage.setItem('hk.session', TOKEN);
+  history.replaceState(null, '', location.pathname + location.search + (launchTab ? '#'+encodeURIComponent(launchTab) : ''));
+}
 const IS_DEMO = params.get('demo') === '1';
 
 const TAB_TITLES = {
@@ -542,7 +550,7 @@ let cleanReview = null;
 let cleanBusy = false;
 let homePath = '';
 let currentSpacePath = '';
-let updateUrl = 'https://github.com/aghamorad/Housekeeper-Windows/releases/latest';
+let updateTicket = null;
 let tourIndex = -1;
 
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
@@ -550,9 +558,10 @@ function jsStr(s) { return esc(JSON.stringify(String(s ?? ''))); }
 
 async function api(path, body) {
   if (IS_DEMO) return demoApi(path);
-  const opts = { headers: { 'X-HK-Token': TOKEN } };
+  const opts = { headers: { 'X-HK-Token': TOKEN }, credentials: 'omit', redirect: 'error', referrerPolicy: 'same-origin' };
   if (body) { opts.method = 'POST'; opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
   const r = await fetch(path, opts);
+  if (!r.ok) throw new Error('Housekeeper could not complete this request.');
   return r.json();
 }
 
@@ -603,11 +612,12 @@ async function openUpdateLink() {
   btn.textContent = 'Updating…';
   msg.textContent = 'Downloading and verifying the update in the background. Housekeeper will restart automatically…';
   try {
-    const res = await api('/api/update/install', {});
-    msg.textContent = res.message || 'Update installed. Restarting Housekeeper…';
+    const res = await api('/api/update/install', { ticket: updateTicket });
+    updateTicket = null;
+    msg.textContent = res.message || 'Update not confirmed. Check for updates again.';
     if (!res.restarting) {
-      btn.disabled = false;
-      btn.textContent = 'Update Now';
+      btn.disabled = true;
+      btn.textContent = 'Check again in Updates';
     }
   } catch (err) {
     btn.disabled = false;
@@ -634,13 +644,14 @@ async function init() {
     `<div class="list-row"><div><strong>${esc(d.name)}</strong><div class="sub">${esc(d.description)}</div></div><code class="tabular">${esc((d.primary + ' ' + d.secondary).trim() || 'DHCP')}</code></div>`
   ).join('');
 
-  if (location.hash) go(location.hash.slice(1));
+  if (launchTab && TAB_TITLES[launchTab]) go(launchTab);
 
-  if (params.get('tour') === '1' || (!IS_DEMO && !localStorage.getItem('hk.tourDone.v1'))) {
+  if (launch.get('tour') === '1' || params.get('tour') === '1' || (!IS_DEMO && !localStorage.getItem('hk.tourDone.v1'))) {
     const startIdx = parseInt(params.get('step') || '0', 10) || 0;
     setTimeout(() => startTour(startIdx), 240);
   }
   if (IS_DEMO && params.get('theme') === 'light') applyTheme('light');
+  if (!IS_DEMO) await api('/api/ui-ready', {});
   setTimeout(() => checkUpdate(true), 1600);
 }
 
@@ -668,7 +679,7 @@ async function verifyCf() {
 }
 async function scanIps() {
   document.getElementById('cfStatus').textContent = 'Scanning 24 Cloudflare IPv4 addresses…';
-  const list = await api('/api/cf/scan');
+  const list = await api('/api/cf/scan', {});
   document.getElementById('cfStatus').textContent = `Found ${list.length} clean IPs.`;
   document.getElementById('ipList').innerHTML = list.map(i =>
     `<div class="list-row"><code>${esc(i.ip)}</code><span class="tabular"><strong>${esc(i.latencyMs)} ms</strong> · ${esc(i.quality)}</span></div>`
@@ -743,19 +754,23 @@ function spaceGoUp() {
 
 async function runSpeed() {
   document.getElementById('speedOut').textContent = 'Testing Cloudflare Edge speed…';
-  const r = await api('/api/speed');
+  const r = await api('/api/speed', {});
   document.getElementById('speedOut').innerHTML = `<strong>${esc(r.verdict)}</strong><div class="sub tabular" style="margin-top:4px">Download: <strong>${esc(r.downloadMbps)} Mbps</strong> · Upload: <strong>${esc(r.uploadMbps)} Mbps</strong> · Ping: <strong>${esc(r.pingMs)} ms</strong> (Jitter ${esc(r.jitterMs)} ms)</div>`;
 }
 
 async function checkUpdate(silent) {
-  const r = await api('/api/update');
+  let r;
+  try { r = await api('/api/update'); } catch { r = { message: 'Could not check for updates. Try again when online.' }; }
   document.getElementById('updateOut').textContent = r.message || '';
   if (r.updateAvailable) {
-    updateUrl = r.url || updateUrl;
+    updateTicket = r.ticket || null;
+    const btn = document.getElementById('updateInstallBtn');
+    btn.disabled = !updateTicket; btn.textContent = 'Update Now';
     document.getElementById('updateModalMsg').textContent = `${r.message} (Currently on v${r.currentVersion}.)`;
     document.getElementById('updateModal').classList.add('open');
-  } else if (!silent) {
-    document.getElementById('updateOut').textContent = r.message || 'Up to date.';
+  } else {
+    updateTicket = null; closeModal('updateModal');
+    document.getElementById('updateOut').textContent = r.message || 'Could not verify the latest release.';
   }
 }
 

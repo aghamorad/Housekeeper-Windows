@@ -49,11 +49,12 @@ notes = sorted((ROOT / "docs/failures").glob("*.md")) if (ROOT / "docs/failures"
 if not notes: fail("Missing docs/failures/*.md")
 else: ok(f"Failure memory present ({len(notes)} notes)")
 
-sys_eng = read("src/Housekeeper.Core/SystemEngines.cs")
-if "IsAllowedUpdateUrl" in sys_eng and "missing SHA256SUMS.txt" in sys_eng:
-    ok("Self-updater enforces fail-closed SHA256SUMS.txt & GitHub HTTPS check")
+release = read("src/Housekeeper.Core/WindowsRelease.cs")
+runner = read("src/Housekeeper.Windows/UpdateRunner.cs")
+if all(x in release for x in ("SHA256SUMS.txt","AllowAutoRedirect = false","StageExeAsync","ExpectedSha256")) and "WindowsUpdateSwap.Apply" in runner:
+    ok("Release verification and rollback wired; run Transport.Tests for behavioral evidence")
 else:
-    fail("SystemEngines.cs must strictly require SHA256SUMS.txt and validate GitHub HTTPS hosts")
+    fail("Release verification/rollback wiring missing")
 
 for c in CHECKS: print(c)
 for e in ERRORS: print(e, file=sys.stderr)

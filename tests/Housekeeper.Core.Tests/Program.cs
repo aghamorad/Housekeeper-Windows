@@ -60,11 +60,13 @@ Assert(SystemEngines.IsProtectedPath("/"), "Root protected");
 Assert(SystemEngines.IsProtectedPath(Path.Combine(SystemEngines.QuarantineRoot,"nested","old.tmp")), "Quarantine descendants protected");
 
 // 10. In-app self-updater asset & SHA256SUMS selection
-const string relJson = """{"assets":[{"name":"Housekeeper-0.3.0-Windows-x64.zip","browser_download_url":"https://example.com/x64.zip"},{"name":"Housekeeper-0.3.0-Windows-arm64.zip","browser_download_url":"https://example.com/arm64.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://example.com/SHA256SUMS.txt"}]}""";
-using (var doc = System.Text.Json.JsonDocument.Parse(relJson))
+const string releasePrefix = "https://github.com/aghamorad/Housekeeper-Windows/releases/download/v0.3.0/";
+var releaseAssets = new[]{"Housekeeper-0.3.0-Windows-x64.zip","Housekeeper-0.3.0-Windows-arm64.zip","SHA256SUMS.txt"}
+    .Select(name => new{name,browser_download_url = releasePrefix+name});
+using (var doc = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new{tag_name="v0.3.0",assets=releaseAssets})))
 {
     var x64 = SystemEngines.SelectWindowsAsset(doc.RootElement, System.Runtime.InteropServices.Architecture.X64);
-    Assert(x64.AssetName == "Housekeeper-0.3.0-Windows-x64.zip" && x64.ChecksumsUrl == "https://example.com/SHA256SUMS.txt", "x64 asset selection");
+    Assert(x64.AssetName == "Housekeeper-0.3.0-Windows-x64.zip" && x64.ChecksumsUrl == releasePrefix+"SHA256SUMS.txt", "x64 asset selection");
     var arm = SystemEngines.SelectWindowsAsset(doc.RootElement, System.Runtime.InteropServices.Architecture.Arm64);
     Assert(arm.AssetName == "Housekeeper-0.3.0-Windows-arm64.zip", "arm64 asset selection");
 }

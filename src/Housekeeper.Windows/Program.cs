@@ -23,10 +23,13 @@ internal static class Program
     private static string _baseUrl = "";
     private static readonly Lazy<ReviewedQuarantine> Cleanup = new(ReviewedQuarantine.ForCurrentUser);
     private static readonly Lazy<HomeSpaceLens> Space = new(HomeSpaceLens.ForCurrentUser);
+    private static Control? _dispatcher;
 
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
+        if (args.FirstOrDefault() == "--finish-update") { UpdateRunner.Finish(args); return; }
+        UpdateRunner.CaptureHealthEvent();
         using var mutex = new Mutex(initiallyOwned: true, MutexName, out bool isPrimary);
         if (!isPrimary)
         {
@@ -35,13 +38,17 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
+        using var dispatcher = new Control();
+        _ = dispatcher.Handle;
+        _dispatcher = dispatcher;
+        UpdateRunner.TidyCompleted();
         _html = LoadEmbeddedText("Housekeeper.Windows.index.html");
         _iconBytes = LoadEmbeddedBytes("Housekeeper.Windows.Icon.ico");
         _token = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
 
         using var server = new LoopbackHttpServer(HandleRequestAsync);
         server.Start();
-        _baseUrl = $"http://127.0.0.1:{server.Port}/?token={_token}";
+        _baseUrl = $"http://127.0.0.1:{server.Port}/#token={_token}";
 
         using var wakeCts = new CancellationTokenSource();
         _ = Task.Run(() => ListenForWakeAsync(wakeCts.Token));
@@ -58,11 +65,11 @@ internal static class Program
         menu.Items.Add("Open Housekeeper", null, (_, _) => OpenAppWindow(_baseUrl));
         menu.Items.Add("Start Guided Tour", null, (_, _) => OpenAppWindow(_baseUrl + "&tour=1"));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Cloudflare Clean VPN", null, (_, _) => OpenAppWindow(_baseUrl + "#vpn"));
-        menu.Items.Add("Clean Up (Safe Quarantine)", null, (_, _) => OpenAppWindow(_baseUrl + "#clean"));
-        menu.Items.Add("Space Lens", null, (_, _) => OpenAppWindow(_baseUrl + "#space"));
-        menu.Items.Add("Speed Test", null, (_, _) => OpenAppWindow(_baseUrl + "#speed"));
-        menu.Items.Add("DNS Switcher", null, (_, _) => OpenAppWindow(_baseUrl + "#dns"));
+        menu.Items.Add("Cloudflare Clean VPN", null, (_, _) => OpenAppWindow(_baseUrl + "&tab=vpn"));
+        menu.Items.Add("Clean Up (Safe Quarantine)", null, (_, _) => OpenAppWindow(_baseUrl + "&tab=clean"));
+        menu.Items.Add("Space Lens", null, (_, _) => OpenAppWindow(_baseUrl + "&tab=space"));
+        menu.Items.Add("Speed Test", null, (_, _) => OpenAppWindow(_baseUrl + "&tab=speed"));
+        menu.Items.Add("DNS Switcher", null, (_, _) => OpenAppWindow(_baseUrl + "&tab=dns"));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Open Quarantine Folder", null, (_, _) =>
         {
@@ -100,11 +107,15 @@ internal static class Program
         {
             try
             {
-                await using var pipe = new NamedPipeServerStream(WakePipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+                await using var pipe = new NamedPipeServerStream(WakePipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(ct).ConfigureAwait(false);
-                OpenAppWindow(_baseUrl);
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                deadline.CancelAfter(TimeSpan.FromSeconds(2));
+                var wake = new byte[4];
+                await pipe.ReadExactlyAsync(wake, deadline.Token).ConfigureAwait(false);
+                if (wake.AsSpan().SequenceEqual("OPEN"u8)) OpenAppWindow(_baseUrl);
             }
-            catch (OperationCanceledException) { break; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
             catch { await Task.Delay(300, ct).ConfigureAwait(false); }
         }
     }
@@ -192,6 +203,9 @@ internal static class Program
         if (!req.Headers.TryGetValue("X-HK-Token", out var supplied) || supplied != _token)
             return JsonResp(403, new { error = "Forbidden" });
 
+        var expectedMethod = LoopbackRules.MethodFor(req.Path);
+        if (expectedMethod == null) return JsonResp(404, new { error = "Unknown endpoint" });
+        if (req.Method != expectedMethod) return JsonResp(405, new { error = "Method not allowed" });
         object result = req.Path switch
         {
             "/api/review" => ReviewPc(),
@@ -216,8 +230,9 @@ internal static class Program
             "/api/quarantine/open" => OpenQuarantineEndpoint(),
             "/api/space" => Space.Value.Browse(req.Query.GetValueOrDefault("path")),
             "/api/speed" => await SystemEngines.RunSpeedTestAsync().ConfigureAwait(false),
-            "/api/update" => await SystemEngines.CheckSelfUpdateAsync().ConfigureAwait(false),
-            "/api/update/install" => await HandleUpdateInstallAsync().ConfigureAwait(false),
+            "/api/ui-ready" => ConfirmUiReady(),
+            "/api/update" => await UpdateRunner.Review().ConfigureAwait(false),
+            "/api/update/install" => await HandleUpdateInstallAsync(req.Body).ConfigureAwait(false),
             "/api/open-url" => HandleOpenUrl(req.Body),
             _ => new { error = "Unknown endpoint" }
         };
@@ -225,7 +240,7 @@ internal static class Program
         return JsonResp(200, result);
     }
 
-    private static readonly HttpClient Local = new(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
+    private static readonly HttpClient Local = new(new HttpClientHandler { UseProxy = false, UseCookies = false, AllowAutoRedirect = false })
     {
         BaseAddress = new Uri("http://127.0.0.1:11434/api/"), Timeout = TimeSpan.FromMinutes(15)
     };
@@ -303,15 +318,19 @@ internal static class Program
             new { ok = false, message = "No accessible Quarantine folder yet. Files you move will appear there." };
     }
 
-    private static async Task<object> HandleUpdateInstallAsync()
+    private static object ConfirmUiReady() { UpdateRunner.ConfirmReady(); return new { ok = true }; }
+
+    private static async Task<object> HandleUpdateInstallAsync(byte[] body)
     {
-        var res = await SystemEngines.DownloadAndStageSelfUpdateAsync(Environment.ProcessPath, Environment.ProcessId).ConfigureAwait(false);
+        using var doc = JsonDocument.Parse(body);
+        var ticket = doc.RootElement.TryGetProperty("ticket", out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        var res = await UpdateRunner.Start(ticket).ConfigureAwait(false);
         if (res.Restarting)
         {
             _ = Task.Run(async () =>
             {
                 await Task.Delay(350).ConfigureAwait(false);
-                Application.Exit();
+                if (_dispatcher is { IsDisposed: false } dispatcher) dispatcher.BeginInvoke((Action)Application.Exit);
             });
         }
         return res;
@@ -321,11 +340,9 @@ internal static class Program
     {
         using var doc = JsonDocument.Parse(body);
         var url = doc.RootElement.TryGetProperty("url", out var u) ? (u.GetString() ?? "") : "";
-        if (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-        {
-            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
-        }
-        return new { ok = true };
+        if (!LoopbackRules.PublicProject(url)) return new { ok = false, error = "This link is not in the app directory." };
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); return new { ok = true }; }
+        catch (System.ComponentModel.Win32Exception) { return new { ok = false, error = "Could not open your browser." }; }
     }
 
     private static bool TryOpenQuarantine()
