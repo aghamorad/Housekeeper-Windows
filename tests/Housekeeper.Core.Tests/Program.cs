@@ -46,6 +46,7 @@ Assert(ips.Count == 24 && ips.All(ip => ip.Split('.').Length == 4), "IPv4 sample
 
 // 7. Isolated reviewed-quarantine acceptance; never use the real home, Temp inventory, or Quarantine folder.
 CleanupAcceptance.Run();
+SpaceLensAcceptance.Run();
 
 // 8. Regression: Numeric SemVer comparison (0.10.0 > 0.9.0; lexicographic string.Compare fails this!)
 Assert(SystemEngines.IsNewerVersion("0.10.0", "0.9.0"), "SemVer 0.10.0 > 0.9.0");

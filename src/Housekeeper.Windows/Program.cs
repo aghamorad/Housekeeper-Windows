@@ -22,6 +22,7 @@ internal static class Program
     private static string _token = "";
     private static string _baseUrl = "";
     private static readonly Lazy<ReviewedQuarantine> Cleanup = new(ReviewedQuarantine.ForCurrentUser);
+    private static readonly Lazy<HomeSpaceLens> Space = new(HomeSpaceLens.ForCurrentUser);
 
     [STAThread]
     static void Main()
@@ -213,7 +214,7 @@ internal static class Program
             "/api/clean/scan" => Cleanup.Value.Scan(),
             "/api/clean/quarantine" => HandleQuarantine(req.Body),
             "/api/quarantine/open" => OpenQuarantineEndpoint(),
-            "/api/space" => SystemEngines.BrowseFolder(req.Query.GetValueOrDefault("path") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)),
+            "/api/space" => Space.Value.Browse(req.Query.GetValueOrDefault("path")),
             "/api/speed" => await SystemEngines.RunSpeedTestAsync().ConfigureAwait(false),
             "/api/update" => await SystemEngines.CheckSelfUpdateAsync().ConfigureAwait(false),
             "/api/update/install" => await HandleUpdateInstallAsync().ConfigureAwait(false),

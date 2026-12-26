@@ -8,7 +8,6 @@ using System.Text.Json;
 
 namespace Housekeeper.Core;
 
-public record SpaceEntry(string Path, string Name, bool IsDirectory, long SizeBytes);
 public record SpeedTestOutput(double DownloadMbps, double UploadMbps, double PingMs, double JitterMs, string Verdict, string? Error = null);
 public record DnsPreset(string Id, string Name, string Primary, string Secondary, string Description);
 public record SelfUpdateStatus(
@@ -71,56 +70,6 @@ public static class SystemEngines
             return false;
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException or UnauthorizedAccessException) { return true; }
-    }
-
-    public static List<SpaceEntry> BrowseFolder(string folderPath)
-    {
-        var results = new List<SpaceEntry>();
-        if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath)) return results;
-
-        foreach (var dir in Directory.EnumerateDirectories(folderPath))
-        {
-            try
-            {
-                results.Add(new SpaceEntry(dir, Path.GetFileName(dir), true, MeasurePathBytes(dir, maxDepth: 2)));
-            }
-            catch { }
-        }
-        foreach (var file in Directory.EnumerateFiles(folderPath))
-        {
-            try
-            {
-                var fi = new FileInfo(file);
-                results.Add(new SpaceEntry(file, fi.Name, false, fi.Length));
-            }
-            catch { }
-        }
-        return results.OrderByDescending(r => r.SizeBytes).Take(80).ToList();
-    }
-
-    public static long MeasurePathBytes(string path, int maxDepth = 3)
-    {
-        try
-        {
-            if (File.Exists(path)) return new FileInfo(path).Length;
-            if (!Directory.Exists(path) || maxDepth < 0) return 0;
-            long total = 0;
-            foreach (var f in Directory.EnumerateFiles(path))
-            {
-                try { total += new FileInfo(f).Length; } catch { }
-            }
-            if (maxDepth > 0)
-            {
-                foreach (var d in Directory.EnumerateDirectories(path))
-                {
-                    var attrs = File.GetAttributes(d);
-                    if ((attrs & FileAttributes.ReparsePoint) != 0) continue;
-                    total += MeasurePathBytes(d, maxDepth - 1);
-                }
-            }
-            return total;
-        }
-        catch { return 0; }
     }
 
     public static async Task<SpeedTestOutput> RunSpeedTestAsync()
