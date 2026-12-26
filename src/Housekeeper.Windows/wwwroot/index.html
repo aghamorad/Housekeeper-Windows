@@ -358,8 +358,8 @@
             </details>
           </div>
           <div id="tour-safety" class="panel">
-            <strong>Zero-Risk Quarantine Safety Net</strong>
-            <p class="sub">Any temporary clutter you clean goes into <code id="quarantinePath">Housekeeper Quarantine</code> inside your user folder so you can restore anything with one click.</p>
+            <strong>Quarantine and recovery</strong>
+            <p class="sub">Any temporary clutter you clean goes into <code id="quarantinePath">Housekeeper Quarantine</code> inside your user folder with instructions for moving the files back using Explorer.</p>
             <div class="row">
               <button class="pill-btn" onclick="openQuarantine()">Open Quarantine Folder</button>
               <button class="pill-btn tour-pill" onclick="startTour(0)">Take the 30-second interactive guide</button>
@@ -398,14 +398,14 @@
 
         <section id="clean" class="screen">
           <h1>Clean Up (Safe Quarantine)</h1>
-          <p class="sub">Moves temporary Windows clutter into your personal <code>Housekeeper Quarantine</code> folder. Nothing is permanently deleted, and system folders are always protected.</p>
+          <p class="sub">Review .tmp and .temp files at least seven days old in your personal Windows Temp folder. Folders and files in use are left alone. Check only files you recognize. Quarantine moves files; it does not free drive space.</p>
           <div class="panel">
             <div class="row">
-              <button class="pill-btn primary" onclick="scanJunk()">Scan Temp Junk</button>
-              <button class="pill-btn" onclick="quarantineAll()">Move Listed to Quarantine</button>
+              <button class="pill-btn primary" id="cleanScan" onclick="scanJunk()">Review old temporary files</button>
+              <button class="pill-btn" id="cleanMove" disabled onclick="quarantineAll()">Move checked files</button>
               <button class="pill-btn" onclick="openQuarantine()">Open Quarantine Folder</button>
             </div>
-            <div id="cleanStatus" class="status-msg"></div>
+            <div id="cleanStatus" role="status" aria-live="polite" class="status-msg"></div>
             <div id="cleanList"></div>
           </div>
         </section>
@@ -538,7 +538,8 @@ const TOUR_STEPS = [
 
 let zoom = parseFloat(localStorage.getItem('hk.zoom') || '1') || 1;
 let theme = localStorage.getItem('hk.theme') || 'dark';
-let lastJunk = [];
+let cleanReview = null;
+let cleanBusy = false;
 let homePath = '';
 let currentSpacePath = '';
 let updateUrl = 'https://github.com/aghamorad/Housekeeper-Windows/releases/latest';
@@ -673,19 +674,51 @@ async function scanIps() {
     `<div class="list-row"><code>${esc(i.ip)}</code><span class="tabular"><strong>${esc(i.latencyMs)} ms</strong> · ${esc(i.quality)}</span></div>`
   ).join('');
 }
+function selectedJunk() {
+  return Array.from(document.querySelectorAll('#cleanList input:checked'), node => node.value);
+}
+function cleanupButtons() {
+  document.getElementById('cleanMove').disabled = cleanBusy || !cleanReview || !selectedJunk().length;
+  document.getElementById('cleanScan').disabled = cleanBusy;
+}
 async function scanJunk() {
-  lastJunk = await api('/api/clean/scan');
-  document.getElementById('cleanStatus').textContent = `Found ${lastJunk.length} temporary items.`;
-  document.getElementById('cleanList').innerHTML = lastJunk.slice(0, 40).map(i =>
-    `<div class="list-row"><span>${esc(i.name)}</span><strong class="tabular">${fmt(i.sizeBytes)}</strong></div>`
-  ).join('');
+  if (cleanBusy) return;
+  const list = document.getElementById('cleanList'), status = document.getElementById('cleanStatus');
+  cleanBusy = true; cleanReview = null; list.replaceChildren(); cleanupButtons();
+  status.textContent = 'Reviewing old temporary files…';
+  try {
+    const result = await api('/api/clean/scan');
+    if (!result.reviewId || !Array.isArray(result.items)) throw new Error();
+    cleanReview = result.reviewId;
+    for (const item of result.items) {
+      const row = document.createElement('label'), box = document.createElement('input'), size = document.createElement('strong');
+      row.className = 'list-row'; box.type = 'checkbox'; box.value = item.id; box.addEventListener('change', cleanupButtons);
+      size.className = 'tabular'; size.textContent = fmt(item.sizeBytes);
+      row.append(box, document.createTextNode(item.name), size); list.append(row);
+    }
+    status.textContent = result.message;
+  } catch { status.textContent = IS_DEMO ? 'Open the Windows app to scan your temporary files.' : 'Could not finish scanning. No files moved.'; }
+  finally { cleanBusy = false; cleanupButtons(); }
 }
 async function quarantineAll() {
-  if (!lastJunk.length) return;
-  const res = await api('/api/clean/quarantine', { paths: lastJunk.map(i => i.path) });
-  document.getElementById('cleanStatus').textContent = `Moved ${res.moved} items safely into ${res.quarantine}.`;
+  const ids = selectedJunk();
+  if (cleanBusy || !cleanReview || !ids.length) return;
+  const reviewId = cleanReview, status = document.getElementById('cleanStatus');
+  cleanBusy = true; cleanReview = null; cleanupButtons();
+  document.querySelectorAll('#cleanList input').forEach(box => box.disabled = true);
+  try {
+    const result = await api('/api/clean/quarantine', { reviewId, ids });
+    status.textContent = result.message || 'Check Quarantine before scanning again.';
+  } catch { status.textContent = 'The result could not be confirmed. Check Quarantine before scanning again.'; }
+  finally { cleanBusy = false; cleanupButtons(); }
 }
-async function openQuarantine() { await api('/api/quarantine/open', {}); }
+async function openQuarantine() {
+  const status = document.getElementById('cleanStatus');
+  try {
+    const result = await api('/api/quarantine/open', {});
+    if (!result.ok) { status.textContent = result.message || 'Quarantine is unavailable.'; go('clean'); }
+  } catch { status.textContent = 'Could not open Quarantine.'; go('clean'); }
+}
 
 async function loadSpace(targetPath) {
   const p = targetPath || homePath;

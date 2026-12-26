@@ -44,11 +44,8 @@ Assert(warp.ConfText.Contains("ContentPaddingAddition = 27-97"), "Amnezia 3.0");
 var ips = CloudflareVpnEngine.SampleCandidateIps(24);
 Assert(ips.Count == 24 && ips.All(ip => ip.Split('.').Length == 4), "IPv4 sample");
 
-// 7. Quarantine move safety
-var tmpFile = Path.Combine(Path.GetTempPath(), $"hk-test-{Guid.NewGuid()}.txt");
-File.WriteAllText(tmpFile, "safe test");
-int moved = SystemEngines.MoveToQuarantine([tmpFile]);
-Assert(moved == 1 && !File.Exists(tmpFile), "Quarantine move");
+// 7. Isolated reviewed-quarantine acceptance; never use the real home, Temp inventory, or Quarantine folder.
+CleanupAcceptance.Run();
 
 // 8. Regression: Numeric SemVer comparison (0.10.0 > 0.9.0; lexicographic string.Compare fails this!)
 Assert(SystemEngines.IsNewerVersion("0.10.0", "0.9.0"), "SemVer 0.10.0 > 0.9.0");
@@ -59,7 +56,7 @@ Assert(!SystemEngines.IsNewerVersion("0.1.9", "0.2.0"), "SemVer older");
 // 9. Regression: Protected paths must never be quarantined
 Assert(SystemEngines.IsProtectedPath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), "UserProfile protected");
 Assert(SystemEngines.IsProtectedPath("/"), "Root protected");
-Assert(SystemEngines.MoveToQuarantine([Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)]) == 0, "Refuse quarantine of user profile");
+Assert(SystemEngines.IsProtectedPath(Path.Combine(SystemEngines.QuarantineRoot,"nested","old.tmp")), "Quarantine descendants protected");
 
 // 10. In-app self-updater asset & SHA256SUMS selection
 const string relJson = """{"assets":[{"name":"Housekeeper-0.3.0-Windows-x64.zip","browser_download_url":"https://example.com/x64.zip"},{"name":"Housekeeper-0.3.0-Windows-arm64.zip","browser_download_url":"https://example.com/arm64.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://example.com/SHA256SUMS.txt"}]}""";

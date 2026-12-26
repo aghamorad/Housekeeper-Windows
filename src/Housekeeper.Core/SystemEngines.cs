@@ -8,7 +8,6 @@ using System.Text.Json;
 
 namespace Housekeeper.Core;
 
-public record JunkItem(string Path, string Name, string Category, long SizeBytes);
 public record SpaceEntry(string Path, string Name, bool IsDirectory, long SizeBytes);
 public record SpeedTestOutput(double DownloadMbps, double UploadMbps, double PingMs, double JitterMs, string Verdict, string? Error = null);
 public record DnsPreset(string Id, string Name, string Primary, string Secondary, string Description);
@@ -53,93 +52,25 @@ public static class SystemEngines
 
     public static bool IsProtectedPath(string? rawPath)
     {
-        if (string.IsNullOrWhiteSpace(rawPath)) return true;
-        string full;
-        try { full = Path.GetFullPath(rawPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); }
-        catch { return true; }
-
-        if (full.Length <= 3) return true; // Drive root like C:\ or /
-        string[] blocked =
-        [
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            Environment.GetFolderPath(Environment.SpecialFolder.Windows),
-            Environment.GetFolderPath(Environment.SpecialFolder.System),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
-            QuarantineRoot
-        ];
-
-        foreach (var b in blocked)
+        if (string.IsNullOrWhiteSpace(rawPath) || !Path.IsPathFullyQualified(rawPath)) return true;
+        try
         {
-            if (string.IsNullOrWhiteSpace(b)) continue;
-            var norm = Path.GetFullPath(b).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (string.Equals(full, norm, StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-        return false;
-    }
-
-    public static List<JunkItem> ScanSafeJunk()
-    {
-        var items = new List<JunkItem>();
-        var tempDir = Path.GetTempPath();
-        if (Directory.Exists(tempDir))
-        {
-            foreach (var entry in Directory.EnumerateFileSystemEntries(tempDir).Take(120))
+            var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rawPath));
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (string.Equals(full,Path.GetPathRoot(full),comparison) || string.Equals(full,home,comparison)) return true;
+            foreach (var root in new[] {
+                Environment.GetFolderPath(Environment.SpecialFolder.Windows), Environment.GetFolderPath(Environment.SpecialFolder.System),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), Environment.GetFolderPath(Environment.SpecialFolder.Desktop), QuarantineRoot })
             {
-                try
-                {
-                    if (IsProtectedPath(entry)) continue;
-                    var name = Path.GetFileName(entry);
-                    if (string.IsNullOrWhiteSpace(name)) continue;
-                    long size = MeasurePathBytes(entry, maxDepth: 2);
-                    if (size > 0)
-                        items.Add(new JunkItem(entry, name, "Temp Files", size));
-                }
-                catch { }
+                if (string.IsNullOrEmpty(root) || string.Equals(root,home,comparison)) continue;
+                var dir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+                if (string.Equals(full,dir,comparison) || full.StartsWith(dir+Path.DirectorySeparatorChar,comparison)) return true;
             }
+            return false;
         }
-        return items.OrderByDescending(i => i.SizeBytes).ToList();
-    }
-
-    /// <summary>
-    /// Moves items to ~/Housekeeper Quarantine instead of deleting them permanently.
-    /// Refuses protected system/user roots.
-    /// </summary>
-    public static int MoveToQuarantine(IEnumerable<string> paths)
-    {
-        var safeList = paths.Where(p => !IsProtectedPath(p)).ToList();
-        if (safeList.Count == 0) return 0;
-
-        Directory.CreateDirectory(QuarantineRoot);
-        var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-        var batchDir = Path.Combine(QuarantineRoot, stamp);
-        Directory.CreateDirectory(batchDir);
-        int moved = 0;
-
-        foreach (var path in safeList)
-        {
-            try
-            {
-                var name = Path.GetFileName(path);
-                if (string.IsNullOrWhiteSpace(name)) continue;
-                var dest = Path.Combine(batchDir, name);
-                if (File.Exists(path))
-                {
-                    File.Move(path, dest, overwrite: true);
-                    moved++;
-                }
-                else if (Directory.Exists(path))
-                {
-                    Directory.Move(path, dest);
-                    moved++;
-                }
-            }
-            catch { }
-        }
-        return moved;
+        catch (Exception ex) when (ex is IOException or ArgumentException or NotSupportedException or UnauthorizedAccessException) { return true; }
     }
 
     public static List<SpaceEntry> BrowseFolder(string folderPath)

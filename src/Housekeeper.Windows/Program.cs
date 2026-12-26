@@ -21,6 +21,7 @@ internal static class Program
     private static byte[] _iconBytes = Array.Empty<byte>();
     private static string _token = "";
     private static string _baseUrl = "";
+    private static readonly Lazy<ReviewedQuarantine> Cleanup = new(ReviewedQuarantine.ForCurrentUser);
 
     [STAThread]
     static void Main()
@@ -62,7 +63,10 @@ internal static class Program
         menu.Items.Add("Speed Test", null, (_, _) => OpenAppWindow(_baseUrl + "#speed"));
         menu.Items.Add("DNS Switcher", null, (_, _) => OpenAppWindow(_baseUrl + "#dns"));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Open Quarantine Folder", null, (_, _) => OpenFolderSafe(SystemEngines.QuarantineRoot));
+        menu.Items.Add("Open Quarantine Folder", null, (_, _) =>
+        {
+            if (!TryOpenQuarantine()) MessageBox.Show("No accessible Quarantine folder yet. Files you move will appear there.", "Housekeeper");
+        });
         menu.Items.Add("Quit Housekeeper", null, (_, _) =>
         {
             wakeCts.Cancel();
@@ -206,7 +210,7 @@ internal static class Program
             "/api/warp" => await HandleWarpAsync(req.Body).ConfigureAwait(false),
             "/api/cf/verify" => await HandleCfVerifyAsync(req.Body).ConfigureAwait(false),
             "/api/cf/scan" => await CloudflareVpnEngine.ScanCleanIpsAsync(24, 443).ConfigureAwait(false),
-            "/api/clean/scan" => SystemEngines.ScanSafeJunk(),
+            "/api/clean/scan" => Cleanup.Value.Scan(),
             "/api/clean/quarantine" => HandleQuarantine(req.Body),
             "/api/quarantine/open" => OpenQuarantineEndpoint(),
             "/api/space" => SystemEngines.BrowseFolder(req.Query.GetValueOrDefault("path") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)),
@@ -231,12 +235,12 @@ internal static class Program
     private static object ReviewPc()
     {
         var disk = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
-        var items = SystemEngines.ScanSafeJunk();
+        var items = Cleanup.Value.CountForOverview();
         var free = disk.AvailableFreeSpace;
         var total = disk.TotalSize;
         var summary = $"System drive: {free / 1073741824.0:F1} GiB free of {total / 1073741824.0:F1} GiB. " +
             (free < total / 10 ? "Under 10% remains. Start with Space Lens. " : "") +
-            $"Clean Up found {items.Count} candidates ({items.Sum(x => x.SizeBytes) / 1048576.0:F1} MiB). " +
+            $"Clean Up preview: {items.Count} eligible files ({items.Bytes / 1048576.0:F1} MiB) in a limited scan. " +
             "Review them in Clean Up before quarantining anything. Permissions and startup apps were not checked.";
         return new { summary };
     }
@@ -284,15 +288,18 @@ internal static class Program
     private static object HandleQuarantine(byte[] body)
     {
         using var doc = JsonDocument.Parse(body);
-        var paths = doc.RootElement.GetProperty("paths").EnumerateArray().Select(x => x.GetString()!).ToList();
-        int moved = SystemEngines.MoveToQuarantine(paths);
-        return new { moved, quarantine = SystemEngines.QuarantineRoot };
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("reviewId", out var r) || r.ValueKind != JsonValueKind.String ||
+            !root.TryGetProperty("ids", out var ids) || ids.ValueKind != JsonValueKind.Array || ids.GetArrayLength() is < 1 or > 40 ||
+            ids.EnumerateArray().Any(id => id.ValueKind != JsonValueKind.String))
+            return new CleanupResult(0, 0, "Scan again and choose files from the current list. No files moved.");
+        return Cleanup.Value.Quarantine(r.GetString(), ids.EnumerateArray().Select(id => id.GetString()!).ToArray());
     }
 
     private static object OpenQuarantineEndpoint()
     {
-        OpenFolderSafe(SystemEngines.QuarantineRoot);
-        return new { ok = true, path = SystemEngines.QuarantineRoot };
+        return TryOpenQuarantine() ? new { ok = true, message = "Opened Quarantine in Explorer." } :
+            new { ok = false, message = "No accessible Quarantine folder yet. Files you move will appear there." };
     }
 
     private static async Task<object> HandleUpdateInstallAsync()
@@ -320,14 +327,17 @@ internal static class Program
         return new { ok = true };
     }
 
-    private static void OpenFolderSafe(string path)
+    private static bool TryOpenQuarantine()
     {
         try
         {
-            Directory.CreateDirectory(path);
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+            if (!Cleanup.Value.CanOpenRecovery()) return false;
+            using var explorer = Process.Start(new ProcessStartInfo("explorer.exe") {
+                UseShellExecute = false, ArgumentList = { SystemEngines.QuarantineRoot }
+            });
+            return explorer != null;
         }
-        catch { }
+        catch { return false; }
     }
 
     private static HttpResponsePayload JsonResp(int status, object data)

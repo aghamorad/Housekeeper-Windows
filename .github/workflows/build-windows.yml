@@ -15,6 +15,8 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - name: Check cleanup selection and failure UI
+        run: node --test script/test_cleanup_ui.mjs
       - name: Run Core Unit Tests
         run: dotnet run --project tests/Housekeeper.Core.Tests/Housekeeper.Core.Tests.csproj -c Release
       - name: Publish Single-File Windows x64 Executable
