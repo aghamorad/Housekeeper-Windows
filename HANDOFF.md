@@ -1,7 +1,7 @@
 # Housekeeper for Windows — Agent Handoff
 
 ## Project Overview
-- **Repo / Folder:** `/Users/Morad/C3PO/Housekeeper-Windows` (symlinked to `/Volumes/SANDISK-MO/AI Work/Projects/Housekeeper-Windows`)
+- **Repo / Folder:** `Housekeeper-Windows/` (local repository checkout)
 - **GitHub:** `https://github.com/aghamorad/Housekeeper-Windows`
 - **Architecture:** .NET 8 (`Housekeeper.Core` pure `net8.0` library + `Housekeeper.Windows` WinForms System Tray + pure loopback `TcpListener` HTTP/1.1 host + Hovering Two-Sheet Maroon Liquid Glass UI + `Housekeeper.Core.Tests` 9-suite regression runner).
 
