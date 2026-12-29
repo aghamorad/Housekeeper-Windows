@@ -25,7 +25,7 @@ jobs:
       - name: Run Offline Update and Transport Contracts
         run: dotnet run --project tests/Housekeeper.Transport.Tests/Housekeeper.Transport.Tests.csproj -c Release
       - name: Publish self-contained Windows executable
-        run: dotnet publish src/Housekeeper.Windows/Housekeeper.Windows.csproj -c Release -r win-${{ matrix.arch }} --self-contained true -p:PublishSingleFile=true -p:RuntimeFrameworkVersion=10.0.16 -o dist/Housekeeper-Windows-${{ matrix.arch }}
+        run: dotnet publish src/Housekeeper.Windows/Housekeeper.Windows.csproj -c Release -p:RuntimeIdentifier=win-${{ matrix.arch }} -p:RuntimeIdentifiers=win-${{ matrix.arch }} -p:DisableTransitiveFrameworkReferenceDownloads=true --self-contained true -p:PublishSingleFile=true -p:RuntimeFrameworkVersion=10.0.16 -o dist/Housekeeper-Windows-${{ matrix.arch }}
       - name: Preserve distribution notices
         shell: pwsh
         run: |

@@ -34,7 +34,7 @@ build_arch() {
   [[ ! -e "$zip" ]] || { echo "Refusing to overwrite $zip" >&2; return 1; }
   mkdir "$out"
   local project="src/Housekeeper.Windows/Housekeeper.Windows.csproj"
-  local args=(-r "$rid" -p:SelfContained=true -p:EnableWindowsTargeting=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:RuntimeFrameworkVersion="$RUNTIME")
+  local args=(-p:RuntimeIdentifier="$rid" -p:RuntimeIdentifiers="$rid" -p:DisableTransitiveFrameworkReferenceDownloads=true -p:SelfContained=true -p:EnableWindowsTargeting=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:RuntimeFrameworkVersion="$RUNTIME")
   "$DOTNET" restore "$project" "${args[@]}" "${RESTORE_ARGS[@]}"
   "$DOTNET" publish "$project" -c Release --no-restore "${args[@]}" -p:DebugType=none -p:DebugSymbols=false -p:HousekeeperCommit="$SHA" -o "$out"
   cp LICENSE "$out/LICENSE-Housekeeper.txt"

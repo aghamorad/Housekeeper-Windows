@@ -20,6 +20,12 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
+  <!-- The implicit WinForms profile shares the base WindowsDesktop runtime.
+       Explicitly download that exact pack for restricted, Windows-only restore
+       when unrelated transitive framework prefetch is disabled. -->
+  <ItemGroup Condition="'$(DisableTransitiveFrameworkReferenceDownloads)' == 'true' And '$(SelfContained)' == 'true' And ('$(RuntimeIdentifier)' == 'win-x64' Or '$(RuntimeIdentifier)' == 'win-arm64')">
+    <PackageDownload Include="Microsoft.WindowsDesktop.App.Runtime.$(RuntimeIdentifier)" Version="[$(RuntimeFrameworkVersion)]" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Housekeeper.Core\Housekeeper.Core.csproj" />
     <EmbeddedResource Include="wwwroot\index.html" LogicalName="Housekeeper.Windows.index.html" />
