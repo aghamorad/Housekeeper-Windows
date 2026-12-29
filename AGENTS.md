@@ -1,8 +1,8 @@
 # Housekeeper for Windows — Agent Instructions & Harness Rules
 
 ## Architecture
-- `src/Housekeeper.Core/`: Pure `net8.0` cross-platform library (Cloudflare Clean VPN X25519 + WARP + Clean IPv4 scanner, Safe Quarantine, Space Lens, Speed Test, Iranian DNS presets, numeric SemVer self-updater).
-- `src/Housekeeper.Windows/`: `net8.0-windows` WinForms System Tray + pure loopback `TcpListener` HTTP/1.1 host (`LoopbackHttpServer.cs`) + Hovering Two-Sheet Maroon Liquid Glass UI (`wwwroot/index.html`) with interactive spotlight tutorial.
+- `src/Housekeeper.Core/`: Pure `net10.0` cross-platform library (Cloudflare Clean VPN X25519 + WARP + Clean IPv4 scanner, Safe Quarantine, Space Lens, Speed Test, Iranian DNS presets, numeric SemVer self-updater).
+- `src/Housekeeper.Windows/`: `net10.0-windows` WinForms System Tray + pure loopback `TcpListener` HTTP/1.1 host (`LoopbackHttpServer.cs`) + Hovering Two-Sheet Maroon Liquid Glass UI (`wwwroot/index.html`) with interactive spotlight tutorial.
 - `tests/Housekeeper.Core.Tests/`: Zero-NuGet regression suite (9 suites).
 
 ## Mandatory Invariants

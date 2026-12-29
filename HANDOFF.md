@@ -3,9 +3,13 @@
 ## Project Overview
 - **Repo / Folder:** `Housekeeper-Windows/` (local repository checkout)
 - **GitHub:** `https://github.com/aghamorad/Housekeeper-Windows`
-- **Architecture:** .NET 8 (`Housekeeper.Core` pure `net8.0` library + `Housekeeper.Windows` WinForms System Tray + pure loopback `TcpListener` HTTP/1.1 host + Hovering Two-Sheet Maroon Liquid Glass UI + `Housekeeper.Core.Tests` 9-suite regression runner).
+- **Architecture:** .NET 10 (`Housekeeper.Core` pure `net10.0` library + `Housekeeper.Windows` WinForms System Tray + pure loopback `TcpListener` HTTP/1.1 host + Hovering Two-Sheet Maroon Liquid Glass UI + `Housekeeper.Core.Tests` 9-suite regression runner).
 
-## Current State (2026-12-17) — `v0.2.2`
+## Runtime migration candidate (2026-12-29) — 0.2.4
+- .NET 10 LTS, pinned SDK 10.0.405 and runtime 10.0.16; keep x64/ARM64 self-contained, single-file portable executables. No new app feature or cleanup semantics are intended. Source/packaging checks are separate from actual Windows runtime acceptance; no stable publication implied.
+- Preserve every Microsoft runtime/desktop/host license and notice. Do not instruct users to bypass SmartScreen or other OS protections.
+
+## Earlier State (2026-12-17) — `v0.2.2`
 - **Local PC Storage Check & Optional Local Ollama Q&A (`Program.cs`, `wwwroot/index.html`):**
   - Added `/api/review` (`ReviewPc()`) and the Overview **Talk to Housekeeper → Check my PC** card so users can check free drive space and clean-up candidates offline with zero setup.
   - Added optional `/api/ask` (`AskAsync()`) wiring to local Ollama (`127.0.0.1:11434`, `qwen2.5:3b` on >=15 GiB RAM PCs or `qwen2.5:1.5b` otherwise) for plain-language storage questions.

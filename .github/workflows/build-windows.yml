@@ -9,25 +9,43 @@ on:
 jobs:
   build-windows:
     runs-on: windows-latest
+    strategy:
+      matrix:
+        arch: [x64, arm64]
     steps:
       - uses: actions/checkout@v4
-      - name: Setup .NET 8
+      - name: Setup .NET 10 LTS
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.405'
       - name: Check cleanup selection and failure UI
         run: node --test script/test_cleanup_ui.mjs
       - name: Run Core Unit Tests
         run: dotnet run --project tests/Housekeeper.Core.Tests/Housekeeper.Core.Tests.csproj -c Release
       - name: Run Offline Update and Transport Contracts
         run: dotnet run --project tests/Housekeeper.Transport.Tests/Housekeeper.Transport.Tests.csproj -c Release
-      - name: Publish Single-File Windows x64 Executable
-        run: dotnet publish src/Housekeeper.Windows/Housekeeper.Windows.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o dist/Housekeeper-Windows-x64
+      - name: Publish self-contained Windows executable
+        run: dotnet publish src/Housekeeper.Windows/Housekeeper.Windows.csproj -c Release -r win-${{ matrix.arch }} --self-contained true -p:PublishSingleFile=true -p:RuntimeFrameworkVersion=10.0.16 -o dist/Housekeeper-Windows-${{ matrix.arch }}
+      - name: Preserve distribution notices
+        shell: pwsh
+        run: |
+          $out = "dist/Housekeeper-Windows-${{ matrix.arch }}"
+          Copy-Item LICENSE "$out/LICENSE-Housekeeper.txt"
+          foreach ($kind in @("microsoft.netcore.app.runtime", "microsoft.windowsdesktop.app.runtime", "microsoft.netcore.app.host")) {
+            $pack = "$env:USERPROFILE/.nuget/packages/$kind.win-${{ matrix.arch }}/10.0.16"
+            if ($kind -eq "microsoft.windowsdesktop.app.runtime") {
+              Copy-Item "$pack/LICENSE" "$out/LICENSE-$kind.txt" -ErrorAction Stop
+              if (Test-Path "$pack/THIRD-PARTY-NOTICES.TXT") { Copy-Item "$pack/THIRD-PARTY-NOTICES.TXT" "$out/THIRD-PARTY-NOTICES-$kind.txt" -ErrorAction Stop }
+            } else {
+              Copy-Item "$pack/LICENSE.TXT" "$out/LICENSE-$kind.txt" -ErrorAction Stop
+              Copy-Item "$pack/THIRD-PARTY-NOTICES.TXT" "$out/THIRD-PARTY-NOTICES-$kind.txt" -ErrorAction Stop
+            }
+          }
       - name: Zip Artifact
         shell: pwsh
-        run: Compress-Archive -Path dist/Housekeeper-Windows-x64/* -DestinationPath dist/Housekeeper-Windows-x64.zip
+        run: Compress-Archive -Path dist/Housekeeper-Windows-${{ matrix.arch }}/* -DestinationPath dist/Housekeeper-Windows-${{ matrix.arch }}.zip
       - name: Upload Windows Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Housekeeper-Windows-x64
-          path: dist/Housekeeper-Windows-x64.zip
+          name: Housekeeper-Windows-${{ matrix.arch }}
+          path: dist/Housekeeper-Windows-${{ matrix.arch }}.zip
